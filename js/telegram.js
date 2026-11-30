@@ -244,11 +244,11 @@ const TelegramAPI = {
     },
 
     // Ejecuta el análisis de una carpeta local frente a Telegram
-    async scanAuditFolder(folder, recursive = true) {
+    async scanAuditFolder(folder, recursive = true, sequentialPerSeason = false) {
         const response = await apiFetch('/audit/scan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ folder, recursive })
+            body: JSON.stringify({ folder, recursive, sequential_per_season: sequentialPerSeason })
         });
         if (!response.ok) throw new Error(await readError(response));
         const data = await response.json();

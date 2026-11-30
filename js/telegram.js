@@ -255,6 +255,48 @@ const TelegramAPI = {
         return data;
     },
 
+    async startAuditScan(folder, recursive = true, sequentialPerSeason = false) {
+        const response = await apiFetch('/audit/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ folder, recursive, sequential_per_season: sequentialPerSeason })
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async cancelAuditScan() {
+        const response = await apiFetch('/audit/cancel', { method: 'POST' });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async getAuditProgress() {
+        const response = await apiFetch('/audit/progress');
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    createAuditProgressSource(onUpdate, onError) {
+        if (typeof EventSource === 'undefined') return null;
+        try {
+            const sseUrl = `${API_BASE_URL}/audit/progress/stream?token=${encodeURIComponent(API_TOKEN)}`;
+            const es = new EventSource(sseUrl);
+            es.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if (onUpdate) onUpdate(data);
+                } catch (e) {}
+            };
+            es.onerror = (err) => {
+                if (onError) onError(err);
+            };
+            return es;
+        } catch (e) {
+            return null;
+        }
+    },
+
     // Prepara los elementos seleccionados de la auditoría para la cola de subidas
     async prepareAuditQueue(items) {
         const response = await apiFetch('/audit/prepare_queue', {

@@ -4874,6 +4874,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const auditEmptyState = document.getElementById('auditEmptyState');
     const auditLoadingState = document.getElementById('auditLoadingState');
+    const auditPhase1Badge = document.getElementById('auditPhase1Badge');
+    const auditPhase2Badge = document.getElementById('auditPhase2Badge');
+    const auditProgressFill = document.getElementById('auditProgressFill');
+    const auditProgressPct = document.getElementById('auditProgressPct');
+    const auditLoadingText = document.getElementById('auditLoadingText');
+    const auditLoadingSubtext = document.getElementById('auditLoadingSubtext');
+    const btnCancelAuditScan = document.getElementById('btnCancelAuditScan');
     const auditTableWrapper = document.getElementById('auditTableWrapper');
     const auditTableBody = document.getElementById('auditTableBody');
 
@@ -4886,6 +4893,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     let auditSearchQuery = '';
     const selectedAuditFiles = new Set();
     let isAuditing = false;
+    let auditEventSource = null;
+    let auditFallbackTimer = null;
+    let auditElapsedTimer = null;
 
     function openAuditModal() {
         if (!auditModal) return;
@@ -4916,13 +4926,122 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    function stopAuditStream() {
+        if (auditEventSource) {
+            try { auditEventSource.close(); } catch (_) {}
+            auditEventSource = null;
+        }
+        if (auditFallbackTimer) {
+            clearInterval(auditFallbackTimer);
+            auditFallbackTimer = null;
+        }
+        if (auditElapsedTimer) {
+            clearInterval(auditElapsedTimer);
+            auditElapsedTimer = null;
+        }
+    }
+
+    function updateAuditProgressUI(data, localElapsedSec = 0) {
+        const phase = (data && data.phase) || 'scanning';
+        const elapsed = (data && typeof data.elapsed === 'number' && data.elapsed > localElapsedSec)
+            ? data.elapsed.toFixed(1)
+            : localElapsedSec.toFixed(1);
+
+        if (auditPhase1Badge) {
+            auditPhase1Badge.classList.toggle('active', phase === 'scanning');
+            auditPhase1Badge.classList.toggle('done', phase === 'comparing' || phase === 'done');
+        }
+        if (auditPhase2Badge) {
+            auditPhase2Badge.classList.toggle('active', phase === 'comparing');
+            auditPhase2Badge.classList.toggle('done', phase === 'done');
+        }
+
+        if (phase === 'scanning') {
+            if (auditProgressFill) {
+                auditProgressFill.classList.add('indeterminate');
+                auditProgressFill.style.width = '';
+            }
+            if (auditProgressPct) auditProgressPct.textContent = '…';
+            const folderName = (data && data.current_folder) ? data.current_folder : '…';
+            const foldersCount = (data && data.folders_scanned) ? data.folders_scanned : 0;
+            const filesFound = (data && data.files_found) ? data.files_found : 0;
+            if (auditLoadingText) {
+                auditLoadingText.textContent = `📂 Explorando: ${folderName}`;
+            }
+            if (auditLoadingSubtext) {
+                auditLoadingSubtext.textContent = `${foldersCount} carpeta(s) · ${filesFound} vídeo(s) encontrados · ⏱ ${elapsed}s`;
+            }
+        } else if (phase === 'comparing') {
+            const pct = Math.max(0, Math.min(100, (data && data.percent) || 0));
+            const processed = (data && data.processed) || 0;
+            const total = (data && data.total) || 0;
+            const curFile = (data && data.current_file) || '';
+            if (auditProgressFill) {
+                auditProgressFill.classList.remove('indeterminate');
+                auditProgressFill.style.width = `${pct}%`;
+            }
+            if (auditProgressPct) auditProgressPct.textContent = `${pct}%`;
+            if (auditLoadingText) {
+                auditLoadingText.textContent = `🔍 Comparando con Telegram: ${processed} / ${total}`;
+            }
+            if (auditLoadingSubtext) {
+                auditLoadingSubtext.textContent = `${curFile ? curFile + ' · ' : ''}⏱ ${elapsed}s`;
+            }
+        }
+    }
+
+    function applyAuditReport(report) {
+        currentAuditReport = report;
+        selectedAuditFiles.clear();
+
+        // Por defecto, preseleccionar los vídeos que faltan por subir y tienen destino sugerido
+        for (const it of currentAuditReport.items || []) {
+            if (it.status === 'missing' && it.suggested_destination) {
+                selectedAuditFiles.add(it.full_path);
+            }
+        }
+
+        const sum = currentAuditReport.summary || {
+            total_files: currentAuditReport.total_files || 0,
+            total_size: 0,
+            uploaded_files: currentAuditReport.already_uploaded_count || 0,
+            uploaded_size: 0,
+            missing_files: currentAuditReport.missing_count || 0,
+            missing_size: currentAuditReport.missing_bytes || 0
+        };
+        if (metricAuditTotal) metricAuditTotal.textContent = sum.total_files;
+        if (metricAuditTotalSize) metricAuditTotalSize.textContent = window.TelegramAPI.formatBytes(sum.total_size || 0);
+        if (metricAuditUploaded) metricAuditUploaded.textContent = sum.uploaded_files;
+        if (metricAuditUploadedSize) metricAuditUploadedSize.textContent = window.TelegramAPI.formatBytes(sum.uploaded_size || 0);
+        if (metricAuditMissing) metricAuditMissing.textContent = sum.missing_files;
+        if (metricAuditMissingSize) metricAuditMissingSize.textContent = window.TelegramAPI.formatBytes(sum.missing_size || 0);
+
+        if (countAuditFilterMissing) countAuditFilterMissing.textContent = sum.missing_files;
+        if (countAuditFilterAll) countAuditFilterAll.textContent = sum.total_files;
+        if (countAuditFilterUploaded) countAuditFilterUploaded.textContent = sum.uploaded_files;
+
+        if (auditMetricsGrid) auditMetricsGrid.classList.remove('hidden');
+        if (auditToolbar) auditToolbar.classList.remove('hidden');
+        if (auditTableWrapper) auditTableWrapper.classList.remove('hidden');
+
+        if (sum.missing_files === 0 && sum.total_files > 0) {
+            setAuditFilter('all');
+        } else {
+            setAuditFilter('missing');
+        }
+
+        renderAuditTable();
+        updateAuditFooterSummary();
+    }
+
     async function runAuditScan() {
         const folder = inputAuditFolder ? inputAuditFolder.value.trim() : '';
-        if (!folder) return;
+        if (!folder || isAuditing) return;
 
         isAuditing = true;
         if (btnStartAuditScan) btnStartAuditScan.disabled = true;
         if (btnBrowseAuditFolder) btnBrowseAuditFolder.disabled = true;
+        if (btnCancelAuditScan) btnCancelAuditScan.disabled = false;
         if (btnStartAuditScanText) {
             btnStartAuditScanText.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.btn_scanning', 'Auditando...') : 'Auditando...';
         }
@@ -4933,61 +5052,80 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (auditToolbar) auditToolbar.classList.add('hidden');
         if (auditLoadingState) auditLoadingState.classList.remove('hidden');
 
+        const startedAt = performance.now();
+        let lastProgressData = { phase: 'scanning', current_folder: folder, folders_scanned: 0, files_found: 0 };
+        updateAuditProgressUI(lastProgressData, 0);
+
+        auditElapsedTimer = setInterval(() => {
+            const sec = (performance.now() - startedAt) / 1000;
+            updateAuditProgressUI(lastProgressData, sec);
+        }, 250);
+
+        const finishAudit = () => {
+            stopAuditStream();
+            isAuditing = false;
+            if (auditLoadingState) auditLoadingState.classList.add('hidden');
+            if (btnStartAuditScan) btnStartAuditScan.disabled = false;
+            if (btnBrowseAuditFolder) btnBrowseAuditFolder.disabled = false;
+            if (btnStartAuditScanText) {
+                btnStartAuditScanText.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.btn_rescan', 'Reescanear') : 'Reescanear';
+            }
+        };
+
         try {
             const recursive = checkAuditRecursive ? checkAuditRecursive.checked : true;
             const sequentialPerSeason = checkAuditSequential ? checkAuditSequential.checked : false;
-            const res = await window.TelegramAPI.scanAuditFolder(folder, recursive, sequentialPerSeason);
-            const report = (res && res.report) ? res.report : (res && res.items ? res : null);
+            await window.TelegramAPI.startAuditScan(folder, recursive, sequentialPerSeason);
 
-            if (report && Array.isArray(report.items)) {
-                currentAuditReport = report;
-                selectedAuditFiles.clear();
+            await new Promise((resolve, reject) => {
+                const handlePayload = (data) => {
+                    if (!data) return;
+                    lastProgressData = data;
+                    const sec = (performance.now() - startedAt) / 1000;
+                    updateAuditProgressUI(data, sec);
 
-                // Por defecto, preseleccionar los vídeos que faltan por subir y tienen destino sugerido
-                for (const it of currentAuditReport.items || []) {
-                    if (it.status === 'missing' && it.suggested_destination) {
-                        selectedAuditFiles.add(it.full_path);
+                    if (!data.active) {
+                        if (data.phase === 'done' && data.report) {
+                            applyAuditReport(data.report);
+                            resolve();
+                        } else if (data.phase === 'cancelled') {
+                            addLog('Auditoría de carpeta cancelada por el usuario.', 'warning');
+                            if (auditEmptyState) {
+                                auditEmptyState.classList.remove('hidden');
+                                const p = auditEmptyState.querySelector('p');
+                                if (p) p.textContent = 'Auditoría cancelada. Puedes volver a iniciar el análisis cuando quieras.';
+                            }
+                            resolve();
+                        } else if (data.phase === 'error') {
+                            reject(new Error(data.error || 'Error desconocido al auditar la carpeta'));
+                        }
                     }
-                }
-
-                // Actualizar métricas
-                const sum = currentAuditReport.summary || {
-                    total_files: currentAuditReport.total_files || 0,
-                    total_size: 0,
-                    uploaded_files: currentAuditReport.already_uploaded_count || 0,
-                    uploaded_size: 0,
-                    missing_files: currentAuditReport.missing_count || 0,
-                    missing_size: currentAuditReport.missing_bytes || 0
                 };
-                if (metricAuditTotal) metricAuditTotal.textContent = sum.total_files;
-                if (metricAuditTotalSize) metricAuditTotalSize.textContent = window.TelegramAPI.formatBytes(sum.total_size || 0);
-                if (metricAuditUploaded) metricAuditUploaded.textContent = sum.uploaded_files;
-                if (metricAuditUploadedSize) metricAuditUploadedSize.textContent = window.TelegramAPI.formatBytes(sum.uploaded_size || 0);
-                if (metricAuditMissing) metricAuditMissing.textContent = sum.missing_files;
-                if (metricAuditMissingSize) metricAuditMissingSize.textContent = window.TelegramAPI.formatBytes(sum.missing_size || 0);
 
-                // Contadores en pestañas de filtro
-                if (countAuditFilterMissing) countAuditFilterMissing.textContent = sum.missing_files;
-                if (countAuditFilterAll) countAuditFilterAll.textContent = sum.total_files;
-                if (countAuditFilterUploaded) countAuditFilterUploaded.textContent = sum.uploaded_files;
+                const startPolling = () => {
+                    if (auditFallbackTimer) return;
+                    auditFallbackTimer = setInterval(async () => {
+                        try {
+                            const pData = await window.TelegramAPI.getAuditProgress();
+                            handlePayload(pData);
+                        } catch (e) {
+                            // Ignorar fallo puntual de red
+                        }
+                    }, 400);
+                };
 
-                // Mostrar controles
-                if (auditMetricsGrid) auditMetricsGrid.classList.remove('hidden');
-                if (auditToolbar) auditToolbar.classList.remove('hidden');
-                if (auditTableWrapper) auditTableWrapper.classList.remove('hidden');
-
-                // Si no hay archivos faltantes pero sí subidos, poner filtro en 'all'
-                if (sum.missing_files === 0 && sum.total_files > 0) {
-                    setAuditFilter('all');
-                } else {
-                    setAuditFilter('missing');
-                }
-
-                renderAuditTable();
-                updateAuditFooterSummary();
-            } else {
-                throw new Error((res && res.error) || 'Error desconocido al auditar la carpeta');
-            }
+                auditEventSource = window.TelegramAPI.createAuditProgressSource(
+                    handlePayload,
+                    () => {
+                        if (auditEventSource) {
+                            try { auditEventSource.close(); } catch (_) {}
+                            auditEventSource = null;
+                        }
+                        startPolling();
+                    }
+                );
+                if (!auditEventSource) startPolling();
+            });
         } catch (err) {
             addLog(window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.error_scan', err.message, { error: err.message }) : `Error durante la auditoría: ${err.message}`, 'error');
             if (auditEmptyState) {
@@ -4996,13 +5134,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (p) p.textContent = `Error: ${err.message}`;
             }
         } finally {
-            isAuditing = false;
-            if (auditLoadingState) auditLoadingState.classList.add('hidden');
-            if (btnStartAuditScan) btnStartAuditScan.disabled = false;
-            if (btnBrowseAuditFolder) btnBrowseAuditFolder.disabled = false;
-            if (btnStartAuditScanText) {
-                btnStartAuditScanText.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.btn_rescan', 'Reescanear') : 'Reescanear';
-            }
+            finishAudit();
         }
     }
 
@@ -5415,6 +5547,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCancelAuditModal) btnCancelAuditModal.addEventListener('click', closeAuditModal);
     if (btnBrowseAuditFolder) btnBrowseAuditFolder.addEventListener('click', handleBrowseAuditFolder);
     if (btnStartAuditScan) btnStartAuditScan.addEventListener('click', runAuditScan);
+    if (btnCancelAuditScan) {
+        btnCancelAuditScan.addEventListener('click', async () => {
+            btnCancelAuditScan.disabled = true;
+            if (auditLoadingText) auditLoadingText.textContent = 'Cancelando análisis…';
+            try {
+                await window.TelegramAPI.cancelAuditScan();
+            } catch (_) {}
+        });
+    }
 
     if (auditModal) {
         auditModal.addEventListener('click', (e) => {

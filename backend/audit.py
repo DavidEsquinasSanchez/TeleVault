@@ -6,10 +6,16 @@ con el catálogo existente en los canales y temas de Telegram.
 import os
 import re
 import math
+import time
 import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Callable, Dict, List, Optional, Tuple, Any
+
+
+class AuditCancelledError(Exception):
+    """Excepción lanzada cuando el usuario cancela una auditoría en curso."""
+    pass
 
 # Extensiones de vídeo soportadas por TeleVault
 VIDEO_EXTENSIONS = {
@@ -210,7 +216,8 @@ def parse_media_filename(filename: str, parent_folder: str = "") -> Dict[str, An
 def find_telegram_match(
     media_info: Dict[str, Any],
     file_size: int,
-    channels_index: Dict[str, Any]
+    channels_index: Dict[str, Any],
+    series_topic_cache: Optional[Dict[Tuple[str, int], Dict[str, Any]]] = None
 ) -> Tuple[bool, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """
     Busca si el archivo ya existe en los canales/temas de Telegram.
@@ -225,69 +232,79 @@ def find_telegram_match(
     if media_info.get("is_series") and season is not None and episode is not None:
         best_channel = None
         best_topic = None
-        matched_video = None
+        matched_candidates = None
+        cache_key = (norm_series, int(season))
 
-        # 1. Buscar en canales tipo foro (series)
-        for ch in channels_index.get("forum_channels", []):
+        if series_topic_cache is not None and cache_key in series_topic_cache:
+            cached = series_topic_cache[cache_key]
+            best_channel = cached["best_channel"]
+            best_topic = cached["best_topic"]
+            matched_candidates = cached["candidates"]
+        else:
+            matched_candidates = []
+            # 1. Buscar en canales tipo foro (series)
+            for ch in channels_index.get("forum_channels", []):
+                ch_id = ch["id"]
+                ch_title = ch["title"]
+                topics = ch.get("topics", {})
+
+                for tid_str, tname in topics.items():
+                    if tid_str == "1" or tname.strip().lower() == "general":
+                        continue
+
+                    t_season_match = re.search(r"(?:temporada|season|temp\.?|t)\s*(\d+)", tname, re.IGNORECASE)
+                    t_season = int(t_season_match.group(1)) if t_season_match else None
+                    is_series_match = is_series_title_match(media_info.get("series_name", ""), tname)
+
+                    if is_series_match and (t_season is None or t_season == season):
+                        best_channel = {"id": ch_id, "title": ch_title}
+                        best_topic = {"id": tid_str, "name": tname, "exists": True}
+                        matched_candidates.append((ch, tid_str, tname))
+                    elif is_series_match and best_channel is None:
+                        best_channel = {"id": ch_id, "title": ch_title}
+
+            if series_topic_cache is not None:
+                series_topic_cache[cache_key] = {
+                    "best_channel": best_channel,
+                    "best_topic": best_topic,
+                    "candidates": matched_candidates
+                }
+
+        ep_str1 = f"{season}x{episode:02d}"
+        ep_str2 = f"{season}x{episode}"
+        ep_str3 = f"s{season:02d}e{episode:02d}"
+        ep_re = re.compile(rf"\b{season}x0*{episode}\b")
+
+        for ch, tid_str, tname in matched_candidates:
             ch_id = ch["id"]
             ch_title = ch["title"]
-            topics = ch.get("topics", {})
-            videos = ch.get("videos", {})
+            videos_by_topic = ch.get("videos_by_topic")
+            topic_videos = videos_by_topic.get(tid_str, []) if videos_by_topic is not None else [
+                v_item for v_item in ch.get("videos", {}).values() if str(v_item[0]) == tid_str
+            ]
 
-            for tid_str, tname in topics.items():
-                if tid_str == "1" or tname.strip().lower() == "general":
-                    continue
-
-                norm_tname = normalize_for_comparison(tname)
-                # Comprobar si el nombre del tema coincide con la serie y la temporada
-                t_season_match = re.search(r"(?:temporada|season|temp\.?|t)\s*(\d+)", tname, re.IGNORECASE)
-                t_season = int(t_season_match.group(1)) if t_season_match else None
-
-                # Comprobar si coincide la serie
-                is_series_match = is_series_title_match(media_info.get("series_name", ""), tname)
-
-                if is_series_match and (t_season is None or t_season == season):
-                    best_channel = {"id": ch_id, "title": ch_title}
-                    best_topic = {"id": tid_str, "name": tname, "exists": True}
-
-                    # Buscar si este capítulo exacto ya está en los vídeos de este tema
-                    ep_str1 = f"{season}x{episode:02d}"
-                    ep_str2 = f"{season}x{episode}"
-                    ep_str3 = f"s{season:02d}e{episode:02d}"
-
-                    for v_item in videos.values():
-                        v_tid = str(v_item[0])
-                        v_name = v_item[1]
-                        v_size = v_item[2] if len(v_item) > 2 else 0
-
-                        if v_tid != tid_str:
-                            continue
-
-                        norm_vname = normalize_for_comparison(v_name)
-                        # Comprobar presencia del código de capítulo específico
-                        has_ep = (
-                            ep_str1 in norm_vname or
-                            ep_str2 in norm_vname or
-                            ep_str3 in norm_vname or
-                            f"capitulo {episode}" in norm_vname or
-                            f"cap {episode}" in norm_vname or
-                            bool(re.search(rf"\b{season}x0*{episode}\b", norm_vname))
-                        )
-                        if has_ep:
-                            # Encontrado en Telegram!
-                            return True, {
-                                "channel_id": ch_id,
-                                "channel_title": ch_title,
-                                "topic_id": tid_str,
-                                "topic_name": tname,
-                                "topic_title": tname,
-                                "video_name": v_name,
-                                "size": v_size
-                            }, None
-
-                elif is_series_match and best_channel is None:
-                    # Coincide la serie en este canal aunque sea otra temporada
-                    best_channel = {"id": ch_id, "title": ch_title}
+            for v_item in topic_videos:
+                v_name = v_item[1]
+                v_size = v_item[2] if len(v_item) > 2 else 0
+                norm_vname = normalize_for_comparison(v_name)
+                has_ep = (
+                    ep_str1 in norm_vname or
+                    ep_str2 in norm_vname or
+                    ep_str3 in norm_vname or
+                    f"capitulo {episode}" in norm_vname or
+                    f"cap {episode}" in norm_vname or
+                    bool(ep_re.search(norm_vname))
+                )
+                if has_ep:
+                    return True, {
+                        "channel_id": ch_id,
+                        "channel_title": ch_title,
+                        "topic_id": tid_str,
+                        "topic_name": tname,
+                        "topic_title": tname,
+                        "video_name": v_name,
+                        "size": v_size
+                    }, None
 
         # Si llegamos aquí, no está en Telegram pero falta subirlo
         # Base de nombre de serie según el tema existente o el nombre detectado
@@ -364,16 +381,23 @@ def audit_local_folder(
     recursive: bool = True,
     telegram_cache: Optional[Dict[str, Any]] = None,
     channels: Optional[List[Dict[str, Any]]] = None,
-    sequential_per_season: bool = False
+    sequential_per_season: bool = False,
+    progress_cb: Optional[Callable[[Dict[str, Any]], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None
 ) -> Dict[str, Any]:
     """
     Ejecuta el análisis completo de una carpeta local frente a los canales de Telegram.
+    Usa os.scandir() para máximo rendimiento en unidades locales y de red (SMB/NAS).
     """
     folder = Path(folder_path).resolve()
     if not folder.is_dir():
         raise FileNotFoundError(f"La ruta '{folder_path}' no es una carpeta válida o no existe.")
 
-    # 1. Construir índice de Telegram
+    def _check_cancel():
+        if cancel_check and cancel_check():
+            raise AuditCancelledError("Auditoría cancelada por el usuario.")
+
+    # 1. Construir índice de Telegram (pre-indexando vídeos por tema)
     cache = telegram_cache or {}
     ch_list = channels or []
 
@@ -387,78 +411,104 @@ def audit_local_folder(
         cid_str = str(ch["id"])
         c_entry = cache.get(cid_str, {})
         is_forum = bool(ch.get("forum", False) or c_entry.get("forum", False))
+        videos_dict = c_entry.get("videos", {})
         item = {
             "id": ch["id"],
             "title": ch.get("title") or c_entry.get("title") or f"Canal {ch['id']}",
             "forum": is_forum,
             "topics": c_entry.get("topics", {}),
-            "videos": c_entry.get("videos", {})
+            "videos": videos_dict
         }
         if is_forum:
+            videos_by_topic: Dict[str, List[Any]] = {}
+            for v_item in videos_dict.values():
+                videos_by_topic.setdefault(str(v_item[0]), []).append(v_item)
+            item["videos_by_topic"] = videos_by_topic
             channels_index["forum_channels"].append(item)
         else:
             channels_index["direct_channels"].append(item)
 
-    # 2. Recorrer archivos locales
+    # 2. Recorrer archivos locales con os.scandir() (mínimas llamadas de red)
     found_videos = []
     str_folder = str(folder)
+    folders_scanned = 0
+    last_emit = 0.0
+
+    def _emit_scan(rel_dir: str, force: bool = False):
+        nonlocal last_emit
+        if not progress_cb:
+            return
+        now = time.monotonic()
+        if force or (now - last_emit) >= 0.15:
+            last_emit = now
+            progress_cb({
+                "phase": "scanning",
+                "current_folder": rel_dir or folder.name,
+                "folders_scanned": folders_scanned,
+                "files_found": len(found_videos),
+                "processed": 0,
+                "total": 0,
+                "percent": 0
+            })
+
+    dirs_to_scan = [str_folder]
     try:
-        if recursive:
-            for root, dirs, files in os.walk(str_folder):
-                # Descartar carpetas ocultas o de sistema
-                dirs[:] = [d for d in dirs if not d.startswith((".", "~$", "$RECYCLE", "System Volume Information"))]
-                for fname in files:
-                    ext = os.path.splitext(fname)[1].lower()
-                    if ext in IGNORE_EXTENSIONS or ext not in VIDEO_EXTENSIONS:
-                        continue
-                    if fname.startswith((".", "~$")):
-                        continue
-                    full_p = os.path.join(root, fname)
-                    try:
-                        size = os.path.getsize(full_p)
-                        if size < 100 * 1024:
-                            continue
-                        rel_path = os.path.relpath(full_p, str_folder)
-                        parent_name = os.path.basename(root)
-                        media_info = parse_media_filename(fname, parent_name)
-                        found_videos.append({
-                            "full_path": full_p,
-                            "filename": fname,
-                            "rel_path": rel_path,
-                            "size": size,
-                            "media_info": media_info
-                        })
-                    except Exception:
-                        continue
-        else:
+        while dirs_to_scan:
+            _check_cancel()
+            current_dir = dirs_to_scan.pop(0)
+            folders_scanned += 1
+            rel_dir = os.path.relpath(current_dir, str_folder)
+            if rel_dir == ".":
+                rel_dir = folder.name
+            _emit_scan(rel_dir, force=True)
+
+            parent_name = os.path.basename(current_dir)
+            subdirs = []
             try:
-                for fname in os.listdir(str_folder):
-                    full_p = os.path.join(str_folder, fname)
-                    try:
-                        if not os.path.isfile(full_p):
+                with os.scandir(current_dir) as it:
+                    for entry in it:
+                        _check_cancel()
+                        name = entry.name
+                        if name.startswith((".", "~$", "$RECYCLE", "System Volume Information")):
                             continue
-                        ext = os.path.splitext(fname)[1].lower()
-                        if ext in IGNORE_EXTENSIONS or ext not in VIDEO_EXTENSIONS:
+                        try:
+                            if entry.is_dir(follow_symlinks=False):
+                                if recursive:
+                                    subdirs.append(entry.path)
+                            elif entry.is_file(follow_symlinks=False):
+                                ext = os.path.splitext(name)[1].lower()
+                                if ext in IGNORE_EXTENSIONS or ext not in VIDEO_EXTENSIONS:
+                                    continue
+                                size = entry.stat(follow_symlinks=False).st_size
+                                if size < 100 * 1024:
+                                    continue
+                                full_p = entry.path
+                                rel_path = os.path.relpath(full_p, str_folder)
+                                media_info = parse_media_filename(name, parent_name)
+                                found_videos.append({
+                                    "full_path": full_p,
+                                    "filename": name,
+                                    "rel_path": rel_path,
+                                    "size": size,
+                                    "media_info": media_info
+                                })
+                                if len(found_videos) % 20 == 0:
+                                    _emit_scan(rel_dir)
+                        except Exception:
                             continue
-                        if fname.startswith((".", "~$")):
-                            continue
-                        size = os.path.getsize(full_p)
-                        if size < 100 * 1024:
-                            continue
-                        media_info = parse_media_filename(fname, os.path.basename(str_folder))
-                        found_videos.append({
-                            "full_path": full_p,
-                            "filename": fname,
-                            "rel_path": fname,
-                            "size": size,
-                            "media_info": media_info
-                        })
-                    except Exception:
-                        continue
             except Exception:
-                pass
-    except Exception as e:
-        log.warning("Error al escanear la carpeta '%s': %s", folder_path, e)
+                continue
+
+            if subdirs:
+                subdirs.sort(key=lambda p: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", os.path.basename(p))])
+                # Insertar al principio para recorrer carpetas en orden natural (Temporada 1, 2, 3...)
+                dirs_to_scan = subdirs + dirs_to_scan
+    except AuditCancelledError:
+        raise
+    except Exception:
+        pass
+
+    _check_cancel()
 
     # 3. Comparar cada archivo con el catálogo de Telegram
     items = []
@@ -488,13 +538,33 @@ def audit_local_folder(
                 s_name = mi.get("series_name", "").strip()
                 mi["clean_title"] = f"{s_name} {season_num}x{ep_num:02d}" if s_name else f"{season_num}x{ep_num:02d}"
 
-    items = []
-    for vid in found_videos:
+    total_found = len(found_videos)
+    series_topic_cache: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    last_compare_emit = 0.0
+
+    for idx, vid in enumerate(found_videos, 1):
+        _check_cancel()
+        if progress_cb:
+            now = time.monotonic()
+            if idx == 1 or idx == total_found or (now - last_compare_emit) >= 0.15:
+                last_compare_emit = now
+                progress_cb({
+                    "phase": "comparing",
+                    "current_folder": os.path.basename(os.path.dirname(vid["full_path"])),
+                    "current_file": vid["filename"],
+                    "folders_scanned": folders_scanned,
+                    "files_found": total_found,
+                    "processed": idx,
+                    "total": total_found,
+                    "percent": int(idx * 100 / total_found) if total_found else 100
+                })
+
         total_bytes += vid["size"]
         exists, tg_info, suggestion = find_telegram_match(
             vid["media_info"],
             vid["size"],
-            channels_index
+            channels_index,
+            series_topic_cache=series_topic_cache
         )
 
         status = "already_uploaded" if exists else "missing"

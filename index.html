@@ -1132,9 +1132,21 @@
                 </div>
 
                 <!-- Estado Cargando -->
-                <div id="auditLoadingState" class="audit-state-box hidden">
-                    <div class="update-spinner"></div>
-                    <p id="auditLoadingText" data-i18n="audit.btn_scanning">Auditando carpeta y comparando con Telegram...</p>
+                <div id="auditLoadingState" class="audit-state-box audit-loading-panel hidden">
+                    <div class="audit-phases-row">
+                        <span id="auditPhase1Badge" class="audit-phase-pill active" data-i18n="audit.phase_scanning">1. Explorando carpetas</span>
+                        <span class="audit-phase-arrow">→</span>
+                        <span id="auditPhase2Badge" class="audit-phase-pill" data-i18n="audit.phase_comparing">2. Comparando con Telegram</span>
+                    </div>
+                    <div class="audit-progress-wrap">
+                        <div class="audit-progress-track">
+                            <div id="auditProgressFill" class="audit-progress-fill indeterminate"></div>
+                        </div>
+                        <span id="auditProgressPct" class="audit-progress-pct">…</span>
+                    </div>
+                    <p id="auditLoadingText" class="audit-loading-main" data-i18n="audit.btn_scanning">Auditando carpeta y comparando con Telegram...</p>
+                    <p id="auditLoadingSubtext" class="audit-loading-sub">Iniciando lectura de archivos…</p>
+                    <button type="button" id="btnCancelAuditScan" class="btn-secondary btn-cancel-audit" data-i18n="audit.btn_cancel_scan">✖ Cancelar análisis</button>
                 </div>
 
                 <!-- Tabla de Resultados -->

@@ -40,9 +40,9 @@ except ImportError:
     from updater import check_github_update, download_and_extract_update, schedule_restart
 
 try:
-    from backend.audit import audit_local_folder
+    from backend.audit import audit_local_folder, AuditCancelledError
 except ImportError:
-    from audit import audit_local_folder
+    from audit import audit_local_folder, AuditCancelledError
 
 def _load_env():
     base = Path(__file__).resolve().parent
@@ -3179,6 +3179,163 @@ async def audit_scan(request: Request):
     except Exception as e:
         log.error("Error al auditar carpeta %s: %s", folder, e, exc_info=True)
         raise HTTPException(500, f"Error durante el análisis: {public_error(e)}")
+
+
+audit_state = {
+    "active": False,
+    "cancelled": False,
+    "phase": "idle",
+    "current_folder": "",
+    "current_file": "",
+    "folders_scanned": 0,
+    "files_found": 0,
+    "processed": 0,
+    "total": 0,
+    "percent": 0,
+    "started_at": 0.0,
+    "elapsed": 0.0,
+    "report": None,
+    "error": None
+}
+active_audit_task: Optional[asyncio.Task] = None
+
+
+@app.post("/api/audit/start")
+async def audit_start(request: Request):
+    """Inicia la auditoría de carpeta local en segundo plano con progreso en tiempo real."""
+    global active_audit_task
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "JSON inválido")
+
+    folder = body.get("folder")
+    if not folder or not os.path.isdir(folder):
+        raise HTTPException(400, f"La carpeta '{folder}' no es válida o no existe.")
+
+    if active_audit_task and not active_audit_task.done():
+        raise HTTPException(409, "Ya hay una auditoría en curso")
+
+    recursive = bool(body.get("recursive", True))
+    sequential_per_season = bool(body.get("sequential_per_season", False))
+
+    audit_state.update({
+        "active": True,
+        "cancelled": False,
+        "phase": "scanning",
+        "current_folder": os.path.basename(folder) or folder,
+        "current_file": "",
+        "folders_scanned": 0,
+        "files_found": 0,
+        "processed": 0,
+        "total": 0,
+        "percent": 0,
+        "started_at": time.monotonic(),
+        "elapsed": 0.0,
+        "report": None,
+        "error": None
+    })
+
+    def _on_progress(info: dict):
+        audit_state["phase"] = info.get("phase", audit_state["phase"])
+        audit_state["current_folder"] = info.get("current_folder", audit_state["current_folder"])
+        audit_state["current_file"] = info.get("current_file", "")
+        audit_state["folders_scanned"] = info.get("folders_scanned", audit_state["folders_scanned"])
+        audit_state["files_found"] = info.get("files_found", audit_state["files_found"])
+        audit_state["processed"] = info.get("processed", audit_state["processed"])
+        audit_state["total"] = info.get("total", audit_state["total"])
+        audit_state["percent"] = info.get("percent", audit_state["percent"])
+        audit_state["elapsed"] = round(time.monotonic() - audit_state["started_at"], 1)
+
+    async def _run_audit_bg():
+        try:
+            report = await asyncio.to_thread(
+                audit_local_folder,
+                folder,
+                recursive,
+                load_cache(),
+                load_channels(),
+                sequential_per_season,
+                _on_progress,
+                lambda: audit_state["cancelled"]
+            )
+            audit_state["elapsed"] = round(time.monotonic() - audit_state["started_at"], 1)
+            audit_state["percent"] = 100
+            audit_state["phase"] = "done"
+            audit_state["report"] = report
+        except AuditCancelledError:
+            audit_state["elapsed"] = round(time.monotonic() - audit_state["started_at"], 1)
+            audit_state["phase"] = "cancelled"
+            audit_state["report"] = None
+            log.info("Auditoría de carpeta '%s' cancelada por el usuario.", folder)
+        except Exception as e:
+            audit_state["elapsed"] = round(time.monotonic() - audit_state["started_at"], 1)
+            audit_state["phase"] = "error"
+            audit_state["error"] = public_error(e)
+            log.error("Error al auditar carpeta %s: %s", folder, e, exc_info=True)
+        finally:
+            audit_state["active"] = False
+
+    active_audit_task = asyncio.create_task(_run_audit_bg())
+    return {"ok": True}
+
+
+@app.post("/api/audit/cancel")
+async def audit_cancel():
+    """Solicita la cancelación de la auditoría en curso."""
+    if audit_state["active"]:
+        audit_state["cancelled"] = True
+        return {"ok": True, "message": "Cancelación solicitada"}
+    return {"ok": False, "message": "No hay ninguna auditoría en curso"}
+
+
+def _build_audit_progress_payload(include_report: bool = True) -> dict:
+    elapsed = round(time.monotonic() - audit_state["started_at"], 1) if audit_state["active"] and audit_state["started_at"] else audit_state["elapsed"]
+    payload = {
+        "active": audit_state["active"],
+        "phase": audit_state["phase"],
+        "current_folder": audit_state["current_folder"],
+        "current_file": audit_state["current_file"],
+        "folders_scanned": audit_state["folders_scanned"],
+        "files_found": audit_state["files_found"],
+        "processed": audit_state["processed"],
+        "total": audit_state["total"],
+        "percent": audit_state["percent"],
+        "elapsed": elapsed,
+        "error": audit_state["error"],
+    }
+    if include_report and not audit_state["active"] and audit_state["phase"] == "done":
+        payload["report"] = audit_state["report"]
+    return payload
+
+
+@app.get("/api/audit/progress")
+async def get_audit_progress():
+    """Devuelve el estado actual de la auditoría de carpeta."""
+    return _build_audit_progress_payload(include_report=True)
+
+
+@app.get("/api/audit/progress/stream")
+async def stream_audit_progress(request: Request):
+    """Emite eventos SSE con el progreso en tiempo real de la auditoría de carpeta."""
+    async def event_generator():
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                payload = _build_audit_progress_payload(include_report=True)
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if not payload["active"]:
+                    break
+                await asyncio.sleep(0.25)
+        except asyncio.CancelledError:
+            pass
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/audit/prepare_queue")

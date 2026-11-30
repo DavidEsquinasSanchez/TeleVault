@@ -2671,12 +2671,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!filename) return 1;
 
         // 1. S01E04 o s1e4
-        const regexSE = /(?:^|[^0-9a-z])s(\d{1,2})e(\d{1,3})(?:[^0-9a-z]|$)/i;
+        const regexSE = /(?:^|[^0-9a-z])s(\d{1,2})e(\d{1,4})(?:[^0-9a-z]|$)/i;
         const matchSE = filename.match(regexSE);
         if (matchSE) return parseInt(matchSE[2], 10);
 
-        // 2. 1x01 o 2x20 o 4x04
-        const regexX = /(?:^|[^0-9a-z])\d{1,2}x(\d{1,3})(?:[^0-9a-z]|$)/i;
+        // 2. 1x01 o 2x20 o 4x04 o 27x1032
+        const regexX = /(?:^|[^0-9a-z])\d{1,2}x(\d{1,4})(?:[^0-9a-z]|$)/i;
         const matchX = filename.match(regexX);
         if (matchX) return parseInt(matchX[1], 10);
 
@@ -4848,6 +4848,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const inputAuditFolder = document.getElementById('inputAuditFolder');
     const btnBrowseAuditFolder = document.getElementById('btnBrowseAuditFolder');
     const checkAuditRecursive = document.getElementById('checkAuditRecursive');
+    const checkAuditSequential = document.getElementById('checkAuditSequential');
     const btnStartAuditScan = document.getElementById('btnStartAuditScan');
     const btnStartAuditScanText = document.getElementById('btnStartAuditScanText');
 
@@ -4934,7 +4935,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         try {
             const recursive = checkAuditRecursive ? checkAuditRecursive.checked : true;
-            const res = await window.TelegramAPI.scanAuditFolder(folder, recursive);
+            const sequentialPerSeason = checkAuditSequential ? checkAuditSequential.checked : false;
+            const res = await window.TelegramAPI.scanAuditFolder(folder, recursive, sequentialPerSeason);
             const report = (res && res.report) ? res.report : (res && res.items ? res : null);
 
             if (report && Array.isArray(report.items)) {
@@ -5197,9 +5199,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                         };
 
                         // Recalcular nombre transformado con la nueva asignación
+                        const useSeqName = (checkAuditSequential && checkAuditSequential.checked && item.is_series && item.season != null && item.episode != null)
+                            ? `${item.series_name || ''} ${item.season}x${String(item.episode).padStart(2, '0')}.mp4`.trim()
+                            : item.filename;
                         const newTrans = getTransformedName({
-                            name: item.filename,
-                            originalBase: item.filename.replace(/\.[^/.]+$/, '')
+                            name: useSeqName,
+                            originalBase: useSeqName.replace(/\.[^/.]+$/, '')
                         }, catId, topId);
                         item.transformed_name = newTrans || item.filename;
 

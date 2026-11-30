@@ -3165,13 +3165,15 @@ async def audit_scan(request: Request):
         raise HTTPException(400, f"La carpeta '{folder}' no es válida o no existe.")
 
     recursive = bool(body.get("recursive", True))
+    sequential_per_season = bool(body.get("sequential_per_season", False))
     try:
         report = await asyncio.to_thread(
             audit_local_folder,
             folder,
             recursive,
             load_cache(),
-            load_channels()
+            load_channels(),
+            sequential_per_season
         )
         return {"ok": True, "report": report}
     except Exception as e:

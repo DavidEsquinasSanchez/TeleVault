@@ -132,7 +132,7 @@ def parse_media_filename(filename: str, parent_folder: str = "") -> Dict[str, An
     name_no_ext = os.path.splitext(filename)[0]
 
     # 1. Patrón S01E05 o S1E5
-    m_se = re.search(r"(?:^|[\s._\-\[])s(\d{1,2})e(\d{1,3})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
+    m_se = re.search(r"(?:^|[\s._\-\[])s(\d{1,2})e(\d{1,4})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
     if m_se:
         season = int(m_se.group(1))
         episode = int(m_se.group(2))
@@ -146,8 +146,8 @@ def parse_media_filename(filename: str, parent_folder: str = "") -> Dict[str, An
             "clean_title": f"{series_name} {season}x{episode:02d}"
         }
 
-    # 2. Patrón 1x05 o 01x05
-    m_x = re.search(r"(?:^|[\s._\-\[])(\d{1,2})x(\d{1,3})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
+    # 2. Patrón 1x05 o 01x05 o 27x1032
+    m_x = re.search(r"(?:^|[\s._\-\[])(\d{1,2})x(\d{1,4})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
     if m_x:
         season = int(m_x.group(1))
         episode = int(m_x.group(2))
@@ -178,7 +178,7 @@ def parse_media_filename(filename: str, parent_folder: str = "") -> Dict[str, An
 
     # 4. Patrón de carpeta contenedora (ej: Carpeta 'Temporada 1' o 'Temp 1' dentro de 'Xena')
     m_parent_season = re.search(r"(?:temporada|temp\.?|season|t)\s*(\d+)", parent_folder, re.IGNORECASE)
-    m_ep_only = re.search(r"(?:^|[\s._\-\[])(?:capitulo|episodio|cap|ep)?\.?\s*(\d{1,3})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
+    m_ep_only = re.search(r"(?:^|[\s._\-\[])(?:capitulo|episodio|cap|ep)?\.?\s*(\d{1,4})(?:[\s._\-\]]|$)", name_no_ext, re.IGNORECASE)
     if m_parent_season and m_ep_only:
         season = int(m_parent_season.group(1))
         episode = int(m_ep_only.group(1))
@@ -363,7 +363,8 @@ def audit_local_folder(
     folder_path: str,
     recursive: bool = True,
     telegram_cache: Optional[Dict[str, Any]] = None,
-    channels: Optional[List[Dict[str, Any]]] = None
+    channels: Optional[List[Dict[str, Any]]] = None,
+    sequential_per_season: bool = False
 ) -> Dict[str, Any]:
     """
     Ejecuta el análisis completo de una carpeta local frente a los canales de Telegram.
@@ -472,6 +473,20 @@ def audit_local_folder(
         return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", item["rel_path"])]
 
     found_videos.sort(key=_nat_key)
+
+    if sequential_per_season:
+        season_counters: Dict[Tuple[str, int], int] = {}
+        for vid in found_videos:
+            mi = vid["media_info"]
+            if mi.get("is_series") and mi.get("season") is not None:
+                series_key = normalize_for_comparison(mi.get("series_name", ""))
+                season_num = int(mi["season"])
+                group_key = (series_key, season_num)
+                ep_num = season_counters.get(group_key, 0) + 1
+                season_counters[group_key] = ep_num
+                mi["episode"] = ep_num
+                s_name = mi.get("series_name", "").strip()
+                mi["clean_title"] = f"{s_name} {season_num}x{ep_num:02d}" if s_name else f"{season_num}x{ep_num:02d}"
 
     items = []
     for vid in found_videos:

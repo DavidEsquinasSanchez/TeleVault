@@ -315,7 +315,10 @@ def find_telegram_match(
                 topic_series_base = t_clean
 
         suggested_topic_name = f"{topic_series_base} - Temporada {season}"
-        suggested_filename = f"{topic_series_base} {season}x{episode:02d}.mp4"
+        if media_info.get("custom_transformed_name"):
+            suggested_filename = media_info["custom_transformed_name"]
+        else:
+            suggested_filename = f"{topic_series_base} {season}x{episode:02d}.mp4"
 
         if not best_channel and channels_index.get("forum_channels"):
             # Por defecto el primer canal de series
@@ -524,7 +527,36 @@ def audit_local_folder(
 
     found_videos.sort(key=_nat_key)
 
-    if sequential_per_season:
+    is_shin_chan_root = "shin chan" in normalize_for_comparison(folder.name)
+    has_subfolders = folders_scanned > 1
+
+    if is_shin_chan_root and has_subfolders:
+        # Regla automática para carpetas de Shin chan con subcarpetas por temporada:
+        # Cada subcarpeta define la temporada y sus vídeos se numeran 1..N como "Shin chan - <Temp>x<dd>.mp4"
+        videos_by_dir: Dict[str, List[Dict[str, Any]]] = {}
+        for vid in found_videos:
+            parent_dir = os.path.dirname(vid["full_path"])
+            videos_by_dir.setdefault(parent_dir, []).append(vid)
+
+        for parent_dir, dir_videos in videos_by_dir.items():
+            if os.path.normcase(os.path.abspath(parent_dir)) == os.path.normcase(str_folder):
+                continue
+            parent_name = os.path.basename(parent_dir)
+            m_season = re.search(r"(?:temporada|temp\.?|season|t)\s*(\d+)", parent_name, re.IGNORECASE)
+            if not m_season:
+                m_season = re.search(r"\b(\d{1,2})\b", parent_name)
+            season_num = int(m_season.group(1)) if m_season else (dir_videos[0]["media_info"].get("season") or 1)
+
+            for ep_num, vid in enumerate(dir_videos, 1):
+                mi = vid["media_info"]
+                mi["is_series"] = True
+                mi["series_name"] = "Shin chan"
+                mi["season"] = season_num
+                mi["episode"] = ep_num
+                formatted_title = f"Shin chan - {season_num}x{ep_num:02d}"
+                mi["clean_title"] = formatted_title
+                mi["custom_transformed_name"] = f"{formatted_title}.mp4"
+    elif sequential_per_season:
         season_counters: Dict[Tuple[str, int], int] = {}
         for vid in found_videos:
             mi = vid["media_info"]

@@ -5104,3 +5104,315 @@ body.light-theme .audit-dest-select {
     color: #0f172a;
 }
 
+/* ---------------------------------------------------------------------------
+   PESTAÑA COPIAS ENTRE CANALES / TEMAS
+   --------------------------------------------------------------------------- */
+.copy-picker-panel {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+}
+
+.copy-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.copy-picker-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.copy-picker-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--text-main);
+}
+
+.copy-picker-summary {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.copy-picker-body {
+    margin-top: 12px;
+}
+
+.copy-picker-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+    align-items: stretch;
+}
+
+@media (max-width: 980px) {
+    .copy-picker-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.copy-picker-col {
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.copy-row-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.copy-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.copy-search-input {
+    flex: 1;
+    min-width: 180px;
+}
+
+.copy-selection-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.copy-season-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.copy-season-pill {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.copy-season-pill:hover {
+    color: var(--text-main);
+    border-color: var(--accent);
+}
+
+.copy-season-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.copy-source-videos-box {
+    max-height: 210px;
+    min-height: 110px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-main);
+    padding: 4px;
+}
+
+.copy-source-empty {
+    padding: 20px 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.copy-source-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.83rem;
+    transition: background-color 0.12s;
+}
+
+.copy-source-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.copy-source-item-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-main);
+}
+
+.copy-source-item-size {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.copy-source-queued-tag {
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+    white-space: nowrap;
+}
+
+.copy-dest-col .toolbar-item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.copy-dest-col .combobox-wrapper {
+    width: 100%;
+}
+
+.copy-dest-col .combobox-input {
+    width: 100%;
+}
+
+.copy-dest-info-box {
+    flex: 1;
+    display: flex;
+    align-items: center;
+}
+
+.copy-dest-note {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--text-muted);
+    background: rgba(59, 130, 246, 0.08);
+    border: 1px solid rgba(59, 130, 246, 0.22);
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.btn-add-copies {
+    width: 100%;
+    justify-content: center;
+}
+
+.btn-copy-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: none;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    color: #ffffff;
+    font-weight: 600;
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition: filter 0.15s, transform 0.1s;
+}
+
+.btn-copy-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+}
+
+.btn-copy-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.copy-target-cell-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.copy-target-input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--bg-main);
+    color: var(--text-main);
+    font-size: 0.84rem;
+    font-family: inherit;
+}
+
+.copy-target-input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.copy-target-input:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+.copy-dup-badge {
+    font-size: 0.72rem;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(245, 158, 11, 0.18);
+    color: #fbbf24;
+    white-space: nowrap;
+}
+
+body.light-theme .copy-picker-col {
+    background: #f8fafc;
+}
+
+body.light-theme .copy-source-videos-box,
+body.light-theme .copy-target-input {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+body.light-theme .copy-source-item:hover {
+    background: #eef2ff;
+}
+
+body.light-theme .copy-season-pill {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #334155;
+}
+
+body.light-theme .copy-season-pill.active {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #ffffff;
+}
+
+body.light-theme .copy-dest-note {
+    background: #eff6ff;
+    border-color: #bfdbfe;
+    color: #1e3a8a;
+}
+
+body.light-theme .copy-dup-badge {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+

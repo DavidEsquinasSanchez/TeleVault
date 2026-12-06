@@ -107,6 +107,13 @@
                                 <span class="tab-label" data-i18n="tabs.downloads">Descargas</span>
                                 <span id="badgeDownloads" class="tab-badge">0</span>
                             </button>
+                            <button type="button" id="tabCopies" class="tab-btn" role="tab" aria-selected="false" aria-controls="copiesWrapper">
+                                <span class="tab-icon">
+                                    <svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                                </span>
+                                <span class="tab-label" data-i18n="tabs.copies">Copias</span>
+                                <span id="badgeCopies" class="tab-badge">0</span>
+                            </button>
                         </div>
 
                         <!-- Pestaña Subidas -->
@@ -161,6 +168,10 @@
                                                 <div class="toolbar-item">
                                                     <label for="temporada" class="toolbar-label" data-i18n="uploads.season_label">Temp.:</label>
                                                     <input type="text" id="temporada" class="toolbar-input input-short" placeholder="Ej: 1" data-i18n-placeholder="uploads.season_placeholder">
+                                                </div>
+                                                <div class="toolbar-item">
+                                                    <label for="totalTemporadas" class="toolbar-label" data-i18n="uploads.total_seasons_label">Total Temp.:</label>
+                                                    <input type="number" id="totalTemporadas" class="toolbar-input input-short" min="1" max="100" step="1" placeholder="Ej: 6" data-i18n-placeholder="uploads.total_seasons_placeholder">
                                                 </div>
                                                 <button type="button" id="btnCrearTema" class="btn-secondary btn-compact" disabled title="Crear nuevo tema en el canal" data-i18n-title="uploads.create_topic_title">
                                                     <span class="btn-icon">
@@ -352,6 +363,180 @@
                                     </thead>
                                     <tbody id="downloadsTableBody">
                                         <!-- Las filas de descargas se añadirán dinámicamente -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Pestaña Copias entre Canales / Temas -->
+                        <div id="copiesWrapper" class="tab-content hidden">
+                            <!-- Panel Selector de Origen y Destino -->
+                            <div id="copyPickerPanel" class="copy-picker-panel">
+                                <div class="copy-picker-header">
+                                    <div class="copy-picker-title-wrap">
+                                        <span class="copy-picker-title" data-i18n="copies.picker_title">📋 Seleccionar vídeos de Telegram para copiar</span>
+                                        <span id="copyPickerSummary" class="copy-picker-summary"></span>
+                                    </div>
+                                    <button type="button" id="btnToggleCopyPicker" class="btn-secondary btn-compact" title="Mostrar u ocultar selector de origen">
+                                        <span class="btn-text" data-i18n="copies.toggle_picker_hide">Ocultar selector</span>
+                                    </button>
+                                </div>
+
+                                <div id="copyPickerBody" class="copy-picker-body">
+                                    <div class="copy-picker-grid">
+                                        <!-- Columna Origen -->
+                                        <div class="copy-picker-col copy-source-col">
+                                            <div class="copy-row-controls">
+                                                <div class="toolbar-item">
+                                                    <label for="copySourceChannel" class="toolbar-label" data-i18n="copies.source_channel">Canal Origen:</label>
+                                                    <select id="copySourceChannel" class="toolbar-select">
+                                                        <option value="" data-i18n="copies.select_source_channel">Selecciona canal origen...</option>
+                                                    </select>
+                                                </div>
+                                                <div id="copySourceTopicContainer" class="toolbar-item hidden">
+                                                    <label for="copySourceTopic" class="toolbar-label" data-i18n="copies.source_topic">Tema Origen:</label>
+                                                    <select id="copySourceTopic" class="toolbar-select">
+                                                        <option value="" data-i18n="copies.all_topics">Todos los temas</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+
+                                            <div class="copy-filter-bar">
+                                                <input type="text" id="copySourceSearch" class="toolbar-input copy-search-input" placeholder="Filtrar capítulos (ej: 1x, 2x05, doble...)" data-i18n-placeholder="copies.filter_placeholder" autocomplete="off">
+                                                <div class="copy-selection-actions">
+                                                    <button type="button" id="btnCopySelectVisible" class="btn-secondary btn-compact" data-i18n="copies.select_visible">Marcar visibles</button>
+                                                    <button type="button" id="btnCopyUnselectAll" class="btn-secondary btn-compact" data-i18n="copies.unselect_all">Desmarcar</button>
+                                                </div>
+                                            </div>
+
+                                            <div id="copySeasonPills" class="copy-season-pills hidden"></div>
+
+                                            <div id="copySourceVideosBox" class="copy-source-videos-box">
+                                                <div class="copy-source-empty" data-i18n="copies.empty_source_hint">Elige un canal origen para ver sus vídeos disponibles.</div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Columna Destino -->
+                                        <div class="copy-picker-col copy-dest-col">
+                                            <div class="toolbar-item">
+                                                <label for="copyDestChannel" class="toolbar-label" data-i18n="copies.dest_channel">Canal Destino:</label>
+                                                <select id="copyDestChannel" class="toolbar-select">
+                                                    <option value="" data-i18n="copies.select_dest_channel">Selecciona canal destino...</option>
+                                                </select>
+                                            </div>
+
+                                            <div id="copyDestTopicContainer" class="toolbar-item hidden">
+                                                <label for="copyDestTopicSearch" class="toolbar-label" data-i18n="copies.dest_topic">Tema Destino:</label>
+                                                <div class="combobox-wrapper" id="copyDestTopicCombobox">
+                                                    <input type="text" id="copyDestTopicSearch" class="toolbar-input combobox-input" placeholder="Buscar tema destino..." autocomplete="off" spellcheck="false" data-i18n-placeholder="copies.dest_topic_placeholder">
+                                                    <button type="button" id="btnToggleCopyDestTopicDropdown" class="combobox-toggle-btn" tabindex="-1" title="Mostrar temas">
+                                                        <span class="combobox-arrow">▼</span>
+                                                    </button>
+                                                    <button type="button" id="btnClearCopyDestTopicSearch" class="combobox-clear-btn hidden" tabindex="-1" title="Limpiar búsqueda">✕</button>
+                                                    <div id="copyDestTopicDropdown" class="combobox-dropdown hidden" role="listbox"></div>
+                                                </div>
+                                                <select id="copyDestTopic" class="toolbar-select visually-hidden" tabindex="-1" aria-hidden="true">
+                                                    <option value="">Selecciona tema...</option>
+                                                </select>
+                                            </div>
+
+                                            <div class="copy-dest-info-box">
+                                                <p class="copy-dest-note" data-i18n="copies.server_side_note">⚡ Copia directa en servidores de Telegram (sin descargar ni re-subir). Se conserva el archivo original y puedes editar cada título abajo antes de copiar.</p>
+                                            </div>
+
+                                            <button type="button" id="btnAddCopiesToQueue" class="btn-upload-primary btn-add-copies" disabled>
+                                                <span class="btn-icon">
+                                                    <svg class="icon-svg" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                                </span>
+                                                <span class="btn-text" id="btnAddCopiesToQueueText" data-i18n="copies.add_to_queue">Añadir marcados a Copias</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Barra de Acciones de la Cola de Copias -->
+                            <div id="copyViewControls" class="download-toolbar">
+                                <div class="download-toolbar-left">
+                                    <button type="button" id="btnStartCopy" class="btn-copy-primary" disabled>
+                                        <span class="btn-icon">
+                                            <svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                                        </span>
+                                        <span class="btn-text" data-i18n="copies.start_copy">Copiar Seleccionados</span>
+                                    </button>
+                                    <button type="button" id="btnRetryCopy" class="btn-secondary btn-download-sub" disabled>
+                                        <span class="btn-icon">
+                                            <svg class="icon-svg" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                                        </span>
+                                        <span class="btn-text" data-i18n="copies.retry_copy">Reintentar</span>
+                                    </button>
+                                    <button type="button" id="btnCancelCopy" class="btn-cancel-upload btn-download-sub" disabled>
+                                        <span class="btn-icon">
+                                            <svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></svg>
+                                        </span>
+                                        <span class="btn-text" data-i18n="copies.cancel_copy">Cancelar copia</span>
+                                    </button>
+                                </div>
+                                <div class="download-toolbar-maintenance">
+                                    <button type="button" id="btnClearCompletedCopies" class="btn-secondary btn-download-sub" disabled title="Limpiar de la tabla las copias finalizadas correctamente" data-i18n-title="copies.clear_completed_title">
+                                        <span class="btn-icon">
+                                            <svg class="icon-svg" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m20 10-4 4"/><path d="m14 4-4 4"/><path d="m4 20 4-4"/><path d="M15 2 2 15l7 7L22 9z"/></svg>
+                                        </span> <span class="btn-text" data-i18n="copies.clear_completed">Limpiar Finalizados OK</span>
+                                    </button>
+                                    <button type="button" id="btnClearAllCopies" class="btn-secondary btn-download-sub" disabled title="Vaciar todos los elementos de la tabla de copias" data-i18n-title="copies.clear_all_title">
+                                        <span class="btn-icon">
+                                            <svg class="icon-svg" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
+                                        </span> <span class="btn-text" data-i18n="copies.clear_all">Vaciar Tabla</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="table-container">
+                                <table id="copiesTable">
+                                    <thead>
+                                        <tr>
+                                            <th style="width: 44px; min-width: 44px; text-align: center;">
+                                                <input type="checkbox" id="checkAllCopies" title="Marcar / Desmarcar todos" data-i18n-title="copies.select_all_title" checked>
+                                            </th>
+                                            <th style="min-width: 170px; width: 23%;">
+                                                <div class="th-content">
+                                                    <span data-i18n="copies.th_source">Vídeo Origen</span>
+                                                </div>
+                                                <div class="resizer" title="Arrastra para redimensionar columna"></div>
+                                            </th>
+                                            <th style="min-width: 220px; width: 29%;">
+                                                <div class="th-content">
+                                                    <span data-i18n="copies.th_target">Nombre Destino (Editable)</span>
+                                                </div>
+                                                <div class="resizer" title="Arrastra para redimensionar columna"></div>
+                                            </th>
+                                            <th style="min-width: 150px; width: 19%;">
+                                                <div class="th-content">
+                                                    <span data-i18n="copies.th_destination">Destino</span>
+                                                </div>
+                                                <div class="resizer" title="Arrastra para redimensionar columna"></div>
+                                            </th>
+                                            <th style="min-width: 90px; width: 10%;">
+                                                <div class="th-content">
+                                                    <span data-i18n="copies.th_size">Tamaño</span>
+                                                </div>
+                                                <div class="resizer" title="Arrastra para redimensionar columna"></div>
+                                            </th>
+                                            <th style="min-width: 130px; width: 14%;">
+                                                <div class="th-content">
+                                                    <span data-i18n="copies.th_status">Estado</span>
+                                                </div>
+                                                <div class="resizer" title="Arrastra para redimensionar columna"></div>
+                                            </th>
+                                            <th class="th-delete-col" style="width: 60px; min-width: 60px; text-align: center;">
+                                                <div class="th-content" style="justify-content: center;">
+                                                    <span data-i18n="copies.th_delete">Eliminar</span>
+                                                </div>
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="copiesTableBody">
+                                        <!-- Las filas de copias se añadirán dinámicamente -->
                                     </tbody>
                                 </table>
                             </div>

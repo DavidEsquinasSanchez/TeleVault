@@ -84,6 +84,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const nuevaSerieContainer = document.getElementById('nuevaSerieContainer');
     const nombreSerieInput = document.getElementById('nombreSerie');
     const temporadaInput = document.getElementById('temporada');
+    const totalTemporadasInput = document.getElementById('totalTemporadas');
     const btnSeleccionar = document.getElementById('btnSeleccionar');
 
     const btnCrearTema = document.getElementById('btnCrearTema');
@@ -130,10 +131,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnDescargarContenido = document.getElementById('btnDescargarContenido');
     const tabUploads = document.getElementById('tabUploads');
     const tabDownloads = document.getElementById('tabDownloads');
+    const tabCopies = document.getElementById('tabCopies');
     const uploadsWrapper = document.getElementById('uploadsWrapper');
     const downloadsWrapper = document.getElementById('downloadsWrapper');
+    const copiesWrapper = document.getElementById('copiesWrapper');
     const badgeUploads = document.getElementById('badgeUploads');
     const badgeDownloads = document.getElementById('badgeDownloads');
+    const badgeCopies = document.getElementById('badgeCopies');
+
+    // Elementos de la Pestaña Copias
+    const copyPickerBody = document.getElementById('copyPickerBody');
+    const copyPickerSummary = document.getElementById('copyPickerSummary');
+    const btnToggleCopyPicker = document.getElementById('btnToggleCopyPicker');
+    const copySourceChannel = document.getElementById('copySourceChannel');
+    const copySourceTopicContainer = document.getElementById('copySourceTopicContainer');
+    const copySourceTopic = document.getElementById('copySourceTopic');
+    const copySourceSearch = document.getElementById('copySourceSearch');
+    const btnCopySelectVisible = document.getElementById('btnCopySelectVisible');
+    const btnCopyUnselectAll = document.getElementById('btnCopyUnselectAll');
+    const copySeasonPills = document.getElementById('copySeasonPills');
+    const copySourceVideosBox = document.getElementById('copySourceVideosBox');
+    const copyDestChannel = document.getElementById('copyDestChannel');
+    const copyDestTopicContainer = document.getElementById('copyDestTopicContainer');
+    const copyDestTopicCombobox = document.getElementById('copyDestTopicCombobox');
+    const copyDestTopicSearch = document.getElementById('copyDestTopicSearch');
+    const btnClearCopyDestTopicSearch = document.getElementById('btnClearCopyDestTopicSearch');
+    const btnToggleCopyDestTopicDropdown = document.getElementById('btnToggleCopyDestTopicDropdown');
+    const copyDestTopicDropdown = document.getElementById('copyDestTopicDropdown');
+    const copyDestTopic = document.getElementById('copyDestTopic');
+    const btnAddCopiesToQueue = document.getElementById('btnAddCopiesToQueue');
+    const btnAddCopiesToQueueText = document.getElementById('btnAddCopiesToQueueText');
+    const btnStartCopy = document.getElementById('btnStartCopy');
+    const btnRetryCopy = document.getElementById('btnRetryCopy');
+    const btnCancelCopy = document.getElementById('btnCancelCopy');
+    const btnClearCompletedCopies = document.getElementById('btnClearCompletedCopies');
+    const btnClearAllCopies = document.getElementById('btnClearAllCopies');
+    const checkAllCopies = document.getElementById('checkAllCopies');
+    const copiesTableBody = document.getElementById('copiesTableBody');
     const downloadsTable = document.getElementById('downloadsTable');
     const downloadsTableBody = document.getElementById('downloadsTableBody');
     const checkAllDownloads = document.getElementById('checkAllDownloads');
@@ -206,6 +240,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     let seenDownloadLogs = new Set();
     let currentTab = 'uploads';
     let downloadsList = [];
+    let isCopying = false;
+    let copyPollInterval = null;
+    let copyEventSource = null;
+    let seenCopyLogs = new Set();
+    let copiesList = [];
+    let copySourceVideos = [];
+    let copySelectedSourceKeys = new Set();
+    let copyActiveSeasonFilter = 'all';
+    let copyDestComboboxTopics = [];
+    let copyDestComboboxActiveIdx = -1;
 
     // --------------------------------------------------- Modo Claro / Oscuro
     const btnToggleTheme = document.getElementById('btnToggleTheme');
@@ -318,6 +362,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Alt + 2: Pestaña Descargas
             else if (e.altKey && e.key === '2') {
                 if (tabDownloads) tabDownloads.click();
+                e.preventDefault();
+            }
+            // Alt + 3: Pestaña Copias
+            else if (e.altKey && e.key === '3') {
+                if (tabCopies) tabCopies.click();
                 e.preventDefault();
             }
             // Alt + T: Alternar tema claro / oscuro
@@ -610,9 +659,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         initTableResizers();
         renderTable();
         renderDownloadsTable();
+        renderCopiesTable();
         updateBadges();
         syncHeaderCheckbox();
+        syncCopyHeaderCheckbox();
         checkDownloadButtonState();
+        checkCopyButtonState();
         checkHealth();
         setInterval(checkHealth, HEALTH_INTERVAL_MS);
 
@@ -621,7 +673,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             checkAppUpdates(false, true);
         }, 1500);
 
-        // 0) Comprobar si hay descarga en curso o cola previa
+        // 0) Comprobar si hay descarga o copia en curso / cola previa
         try {
             const prog = await window.TelegramAPI.getDownloadProgress();
             if (prog && (prog.active || (prog.queue && prog.queue.length > 0))) {
@@ -631,6 +683,26 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (prog.active) {
                     setDownloadLock(true);
                     startDownloadPolling();
+                }
+            }
+        } catch (e) {
+            // Ignorar error inicial
+        }
+
+        try {
+            const cProg = await window.TelegramAPI.getCopyProgress();
+            if (cProg && (cProg.active || (cProg.queue && cProg.queue.length > 0))) {
+                copiesList = (cProg.queue || []).map(it => ({
+                    ...it,
+                    checked: it.status !== 'Completado'
+                }));
+                renderCopiesTable();
+                updateBadges();
+                syncCopyHeaderCheckbox();
+                checkCopyButtonState();
+                if (cProg.active) {
+                    setCopyLock(true);
+                    startCopyPolling();
                 }
             }
         } catch (e) {
@@ -863,6 +935,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
         validateForm();
+        refreshCopySelectors();
     }
 
     btnRefresh.addEventListener('click', () => { window.location.reload(); });
@@ -946,6 +1019,33 @@ document.addEventListener('DOMContentLoaded', async () => {
             titleText.textContent = grupo.nombre;
 
             titleDiv.append(toggleIcon, folderIcon, titleText);
+
+            if (!isReorderMode && !grupo.tieneTemas && grupo.videos && grupo.videos.length > 0) {
+                const chCount = document.createElement('span');
+                chCount.className = 'video-count';
+                chCount.textContent = grupo.videos.length;
+
+                const btnDlChannel = document.createElement('button');
+                btnDlChannel.type = 'button';
+                btnDlChannel.className = 'btn-download-topic';
+                const dlAllTitle = window.TeleVaultI18n ? window.TeleVaultI18n.t('sidebar.download_all_topic', 'Descargar todos los archivos') : 'Descargar todos los archivos';
+                btnDlChannel.title = isDownloading ? getDownloadLockedMsg() : dlAllTitle;
+                btnDlChannel.disabled = isDownloading;
+                btnDlChannel.innerHTML = SVG.download;
+                btnDlChannel.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (isDownloading) return;
+                    pendingTopicDownload = { categoryId: grupo.id, topicId: null, topicName: grupo.nombre };
+                    if (downloadTopicModalText) {
+                        downloadTopicModalText.textContent = `¿Deseas descargar todos los vídeos del canal "${grupo.nombre}" (${grupo.videos.length})?`;
+                    }
+                    if (downloadTopicModal) {
+                        downloadTopicModal.classList.remove('hidden');
+                    }
+                });
+
+                titleDiv.append(chCount, btnDlChannel);
+            }
 
             if (isReorderMode) {
                 const orderActions = document.createElement('div');
@@ -1666,6 +1766,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         serieNuevaCheck.disabled = true;
         nombreSerieInput.value = '';
         temporadaInput.value = '';
+        if (totalTemporadasInput) totalTemporadasInput.value = '';
         populateSubcategorias(null);
 
         if (grupo && grupo.tieneTemas) {
@@ -1678,6 +1779,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             temasContainer.classList.add('hidden');
         }
         validateForm();
+        refreshCopySelectors();
     });
 
     function adjustSeriesInputWidth() {
@@ -1704,11 +1806,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             nuevaSerieContainer.classList.add('hidden');
             nombreSerieInput.value = '';
             temporadaInput.value = '';
+            if (totalTemporadasInput) totalTemporadasInput.value = '';
             subcategoriaSelect.value = '';
             syncSubcategoriaCombobox();
             adjustSeriesInputWidth();
         }
         validateForm();
+        refreshCopySelectors();
     });
 
     subcategoriaSelect.addEventListener('change', () => {
@@ -1719,8 +1823,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     nombreSerieInput.addEventListener('input', () => {
         adjustSeriesInputWidth();
         validateForm();
+        refreshCopySelectors();
     });
-    temporadaInput.addEventListener('input', validateForm);
+    temporadaInput.addEventListener('input', () => {
+        if (totalTemporadasInput && temporadaInput.value.trim() !== '') {
+            totalTemporadasInput.value = '';
+        }
+        validateForm();
+        refreshCopySelectors();
+    });
+    if (totalTemporadasInput) {
+        totalTemporadasInput.addEventListener('input', () => {
+            if (totalTemporadasInput.value.trim() !== '') {
+                temporadaInput.value = '';
+            }
+            validateForm();
+        });
+    }
 
     // Bloquea / desbloquea el formulario mientras se sube
     function setFormLocked(locked) {
@@ -1732,8 +1851,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (locked) closeSubcategoriaDropdown();
         nombreSerieInput.disabled = locked;
         temporadaInput.disabled = locked;
+        if (totalTemporadasInput) totalTemporadasInput.disabled = locked;
         const grupo = telegramData.find(g => g.id === categoriaSelect.value);
         serieNuevaCheck.disabled = locked || !(grupo && grupo.tieneTemas);
+    }
+
+    function getParsedTotalSeasons() {
+        if (!totalTemporadasInput) return NaN;
+        const raw = totalTemporadasInput.value.trim();
+        if (!/^\d+$/.test(raw)) return NaN;
+        const n = parseInt(raw, 10);
+        return (n >= 1 && n <= 100) ? n : NaN;
+    }
+
+    function updateCreateTopicButtonLabel(totalSeasonsNum) {
+        const btnText = btnCrearTema ? btnCrearTema.querySelector('.btn-text') : null;
+        if (!btnText) return;
+        if (Number.isInteger(totalSeasonsNum) && totalSeasonsNum > 1) {
+            const tpl = window.TeleVaultI18n ? window.TeleVaultI18n.t('uploads.create_topics_multi', 'Crear {n} Temas') : 'Crear {n} Temas';
+            btnText.textContent = tpl.replace('{n}', String(totalSeasonsNum));
+        } else {
+            btnText.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('uploads.create_topic', 'Crear Tema') : 'Crear Tema';
+        }
     }
 
     function validateForm() {
@@ -1741,13 +1880,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         let canCreateTopic = false;
         const selectedId = categoriaSelect.value;
         const grupo = telegramData.find(g => g.id === selectedId);
+        const totalSeasonsNum = getParsedTotalSeasons();
 
         if (!selectedId) {
             isFormValid = false;
         } else if (grupo && grupo.tieneTemas) {
             if (serieNuevaCheck.checked) {
                 isFormValid = false;
-                if (nombreSerieInput.value.trim() !== '' && temporadaInput.value.trim() !== '') {
+                if (nombreSerieInput.value.trim() !== '' && (temporadaInput.value.trim() !== '' || Number.isInteger(totalSeasonsNum))) {
                     canCreateTopic = true;
                 }
             } else {
@@ -1756,6 +1896,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             }
         }
+
+        updateCreateTopicButtonLabel(serieNuevaCheck.checked ? totalSeasonsNum : NaN);
 
         const selectionEnabled = isFormValid && !uploading;
         btnSeleccionar.disabled = !selectionEnabled;
@@ -1786,42 +1928,84 @@ document.addEventListener('DOMContentLoaded', async () => {
         checkUploadButtonState();
     }
 
+    function applyCreatedTopicsToUI(categoryId, createdTopics, fallbackSelectName = null) {
+        const grupoNuevo = telegramData.find(g => g.id === categoryId);
+        if (grupoNuevo) {
+            if (!Array.isArray(grupoNuevo.temas)) grupoNuevo.temas = [];
+            createdTopics.forEach(t => {
+                if (!grupoNuevo.temas.some(existing => String(existing.id) === String(t.id))) {
+                    grupoNuevo.temas.push({ id: t.id, nombre: t.nombre, videos: [] });
+                }
+            });
+            if (grupoNuevo.sort_dir === 'desc') {
+                grupoNuevo.temas.sort((a, b) => naturalCompare(b.nombre || '', a.nombre || ''));
+            } else {
+                grupoNuevo.temas.sort((a, b) => naturalCompare(a.nombre || '', b.nombre || ''));
+            }
+        }
+        expandedChannels.add(categoryId);
+        renderSidebar();
+
+        serieNuevaCheck.checked = false;
+        subcategoriaContainer.classList.remove('hidden');
+        nuevaSerieContainer.classList.add('hidden');
+        nombreSerieInput.value = '';
+        temporadaInput.value = '';
+        if (totalTemporadasInput) totalTemporadasInput.value = '';
+
+        populateSubcategorias(grupoNuevo);
+        let targetId = createdTopics.length > 0 ? createdTopics[0].id : null;
+        if (!targetId && fallbackSelectName && grupoNuevo) {
+            const match = grupoNuevo.temas.find(t => (t.nombre || '').toLowerCase() === fallbackSelectName.toLowerCase());
+            if (match) targetId = match.id;
+        }
+        if (targetId) {
+            subcategoriaSelect.value = targetId;
+        }
+        syncSubcategoriaCombobox();
+        validateForm();
+        updatePendingTransformedNames();
+    }
+
     btnCrearTema.addEventListener('click', async () => {
         const categoryId = categoriaSelect.value;
         const nombreSerie = nombreSerieInput.value.trim();
         const temporada = temporadaInput.value.trim();
-        const topicName = `${nombreSerie} - Temporada ${temporada}`;
+        const totalSeasonsNum = getParsedTotalSeasons();
 
         btnCrearTema.disabled = true;
 
         try {
+            if (Number.isInteger(totalSeasonsNum)) {
+                const result = await window.TelegramAPI.createTopicsBatch(categoryId, nombreSerie, totalSeasonsNum);
+                const created = Array.isArray(result.created) ? result.created : [];
+                const skipped = Array.isArray(result.skipped) ? result.skipped : [];
+                const errs = Array.isArray(result.errors) ? result.errors : [];
+
+                if (created.length > 0) {
+                    addLog(`Creados ${created.length} tema(s) para '${nombreSerie}' (Temporada 1 a ${totalSeasonsNum}).`, "success");
+                }
+                if (skipped.length > 0) {
+                    addLog(`Omitidos ${skipped.length} tema(s) porque ya existían: ${skipped.join(', ')}`, "warning");
+                }
+                errs.forEach(err => {
+                    addLog(`No se pudo crear '${err.name}': ${err.reason || 'motivo desconocido'}`, "error");
+                });
+
+                if (created.length > 0 || skipped.length > 0) {
+                    applyCreatedTopicsToUI(categoryId, created, `${nombreSerie} - Temporada 1`);
+                } else {
+                    validateForm();
+                }
+                return;
+            }
+
+            const topicName = `${nombreSerie} - Temporada ${temporada}`;
             const result = await window.TelegramAPI.createTopic(categoryId, topicName);
 
             if (result.success) {
                 addLog(`Tema creado correctamente: ${topicName}`, "success");
-                const grupoNuevo = telegramData.find(g => g.id === categoryId);
-                if (grupoNuevo && !grupoNuevo.temas.some(t => t.id === result.topic.id)) {
-                    grupoNuevo.temas.push({ id: result.topic.id, nombre: result.topic.nombre, videos: [] });
-                    if (grupoNuevo.sort_dir === 'desc') {
-                        grupoNuevo.temas.sort((a, b) => naturalCompare(b.nombre || '', a.nombre || ''));
-                    } else {
-                        grupoNuevo.temas.sort((a, b) => naturalCompare(a.nombre || '', b.nombre || ''));
-                    }
-                }
-                expandedChannels.add(categoryId);
-                renderSidebar();
-
-                serieNuevaCheck.checked = false;
-                subcategoriaContainer.classList.remove('hidden');
-                nuevaSerieContainer.classList.add('hidden');
-                nombreSerieInput.value = '';
-                temporadaInput.value = '';
-
-                populateSubcategorias(telegramData.find(g => g.id === categoryId));
-                subcategoriaSelect.value = result.topic.id;
-                syncSubcategoriaCombobox();
-                validateForm();
-                updatePendingTransformedNames();
+                applyCreatedTopicsToUI(categoryId, [result.topic]);
             } else if (result.reason === "duplicate") {
                 addLog("No se ha creado el tema. Ya existe un tema con el mismo nombre previamente", "warning");
                 validateForm();
@@ -1911,24 +2095,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     // ------------------------------------------------- Pestañas y Tabla de Descargas
     function switchTab(tab) {
         currentTab = tab;
+        if (tabUploads) tabUploads.classList.toggle('active', tab === 'uploads');
+        if (tabDownloads) tabDownloads.classList.toggle('active', tab === 'downloads');
+        if (tabCopies) tabCopies.classList.toggle('active', tab === 'copies');
+
+        if (uploadsWrapper) uploadsWrapper.classList.toggle('hidden', tab !== 'uploads');
+        if (downloadsWrapper) downloadsWrapper.classList.toggle('hidden', tab !== 'downloads');
+        if (copiesWrapper) copiesWrapper.classList.toggle('hidden', tab !== 'copies');
+
         if (tab === 'uploads') {
-            if (tabUploads) tabUploads.classList.add('active');
-            if (tabDownloads) tabDownloads.classList.remove('active');
-            if (uploadsWrapper) uploadsWrapper.classList.remove('hidden');
-            if (downloadsWrapper) downloadsWrapper.classList.add('hidden');
             validateForm();
             checkUploadButtonState();
-        } else {
-            if (tabDownloads) tabDownloads.classList.add('active');
-            if (tabUploads) tabUploads.classList.remove('active');
-            if (downloadsWrapper) downloadsWrapper.classList.remove('hidden');
-            if (uploadsWrapper) uploadsWrapper.classList.add('hidden');
+        } else if (tab === 'downloads') {
             checkDownloadButtonState();
+        } else if (tab === 'copies') {
+            refreshCopySelectors();
+            checkCopyButtonState();
         }
     }
 
     if (tabUploads) tabUploads.addEventListener('click', () => switchTab('uploads'));
     if (tabDownloads) tabDownloads.addEventListener('click', () => switchTab('downloads'));
+    if (tabCopies) tabCopies.addEventListener('click', () => switchTab('copies'));
 
     function updateBadges() {
         if (badgeUploads) badgeUploads.textContent = filesToUpload.length;
@@ -1939,6 +2127,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 badgeDownloads.classList.remove('badge-active-pulse');
             }
+        }
+        if (badgeCopies) {
+            badgeCopies.textContent = copiesList.length;
+            badgeCopies.classList.toggle('badge-active-pulse', isCopying);
         }
     }
 
@@ -2129,13 +2321,20 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (isDownloading) return;
         const grupo = telegramData.find(g => String(g.id) === String(chatId));
         if (!grupo) return;
-        const tema = (grupo.temas || []).find(t => String(t.id) === String(topicId));
-        if (!tema || !tema.videos || tema.videos.length === 0) {
-            addLog(`El tema '${topicName}' no contiene vídeos para descargar.`, 'warning');
+
+        const isChannelDownload = (topicId === null || topicId === undefined || String(topicId).trim() === '' || String(topicId) === 'null');
+        const tema = isChannelDownload ? null : (grupo.temas || []).find(t => String(t.id) === String(topicId));
+        const sourceVideos = isChannelDownload ? (grupo.videos || []) : (tema ? (tema.videos || []) : []);
+        const vSizes = isChannelDownload ? (grupo.video_sizes || {}) : (tema ? (tema.video_sizes || {}) : {});
+        const label = topicName || (tema ? tema.nombre : grupo.nombre);
+        const targetScope = isChannelDownload ? `del canal '${label}'` : `del tema '${label}'`;
+
+        if (sourceVideos.length === 0) {
+            addLog(`${isChannelDownload ? 'El canal' : 'El tema'} '${label}' no contiene vídeos para descargar.`, 'warning');
             return;
         }
 
-        addLog(`Selecciona la carpeta donde guardar los vídeos del tema '${topicName}'...`, 'info');
+        addLog(`Selecciona la carpeta donde guardar los vídeos ${targetScope}...`, 'info');
         let folder;
         try {
             folder = await window.TelegramAPI.selectFolder();
@@ -2150,12 +2349,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         const uniqueBases = new Set();
-        tema.videos.forEach(v => uniqueBases.add(getCleanVideoBaseName(v)));
-        const vSizes = tema.video_sizes || {};
+        sourceVideos.forEach(v => uniqueBases.add(getCleanVideoBaseName(v)));
 
         let count = 0;
         uniqueBases.forEach(baseName => {
-            const matching = (tema.videos || []).filter(vn => getCleanVideoBaseName(vn).toLowerCase() === baseName.toLowerCase());
+            const matching = sourceVideos.filter(vn => getCleanVideoBaseName(vn).toLowerCase() === baseName.toLowerCase());
             const partsCount = matching.length > 1 ? matching.length : 1;
             let totalBytes = 0;
             matching.forEach(vn => {
@@ -2164,13 +2362,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             });
 
+            const normalizedTopicId = isChannelDownload ? null : topicId;
             const existing = downloadsList.find(it => String(it.chatId) === String(chatId) && it.name.toLowerCase() === baseName.toLowerCase());
             if (existing) {
                 existing.dest = folder;
                 existing.checked = true;
                 if (!existing.size && totalBytes > 0) existing.size = totalBytes;
                 if ((!existing.size || existing.size === 0) && window.TelegramAPI && window.TelegramAPI.resolveVideoSize) {
-                    window.TelegramAPI.resolveVideoSize(chatId, baseName, topicId).then(res => {
+                    window.TelegramAPI.resolveVideoSize(chatId, baseName, normalizedTopicId).then(res => {
                         if (res && res.size > 0) {
                             existing.size = res.size;
                             if (res.parts && res.parts > (existing.parts || 1)) existing.parts = res.parts;
@@ -2182,7 +2381,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const newItem = {
                     id: 'dl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
                     chatId: chatId,
-                    topicId: topicId,
+                    topicId: normalizedTopicId,
                     name: baseName,
                     parts: partsCount,
                     size: totalBytes,
@@ -2196,7 +2395,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 };
                 downloadsList.push(newItem);
                 if (totalBytes === 0 && window.TelegramAPI && window.TelegramAPI.resolveVideoSize) {
-                    window.TelegramAPI.resolveVideoSize(chatId, baseName, topicId).then(res => {
+                    window.TelegramAPI.resolveVideoSize(chatId, baseName, normalizedTopicId).then(res => {
                         if (res && res.size > 0) {
                             newItem.size = res.size;
                             if (res.parts && res.parts > (newItem.parts || 1)) newItem.parts = res.parts;
@@ -2208,7 +2407,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             count++;
         });
 
-        addLog(`Añadidos ${count} vídeos del tema '${topicName}' a la lista de descargas -> '${folder}'.`, 'success');
+        addLog(`Añadidos ${count} vídeos ${targetScope} a la lista de descargas -> '${folder}'.`, 'success');
         switchTab('downloads');
         renderDownloadsTable();
         updateBadges();
@@ -2666,6 +2865,962 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    // ------------------------------------------------- Pestaña Copias entre Canales / Temas
+    function getCopySourceKey(v) {
+        return `${copySourceChannel ? copySourceChannel.value : ''}:${(v.msgIds || []).join(',') || v.name}`;
+    }
+
+    function extractSeasonToken(name) {
+        if (!name) return null;
+        const mX = name.match(/(?:^|[^0-9a-z])(\d{1,2})x\d{1,4}(?:[^0-9a-z]|$)/i);
+        if (mX) return `${parseInt(mX[1], 10)}x`;
+        const mSE = name.match(/(?:^|[^0-9a-z])s(\d{1,2})e\d{1,4}(?:[^0-9a-z]|$)/i);
+        if (mSE) return `${parseInt(mSE[1], 10)}x`;
+        return null;
+    }
+
+    function getDestinationExistingVideosSet(destChatId, destTopicId) {
+        const set = new Set();
+        const grupo = telegramData.find(g => String(g.id) === String(destChatId));
+        if (!grupo) return set;
+        if (grupo.tieneTemas && destTopicId) {
+            const tema = (grupo.temas || []).find(t => String(t.id) === String(destTopicId));
+            if (tema && Array.isArray(tema.videos)) {
+                tema.videos.forEach(v => set.add(getCleanVideoBaseName(v).toLowerCase()));
+            }
+        } else if (!grupo.tieneTemas && Array.isArray(grupo.videos)) {
+            grupo.videos.forEach(v => set.add(getCleanVideoBaseName(v).toLowerCase()));
+        }
+        return set;
+    }
+
+    function suggestCopyTargetName(sourceName, destChatId, destTopicId) {
+        const cleanSource = (sourceName || '').trim();
+        const extMatch = cleanSource.match(/(\.(?:mp4|mkv|avi|mov|webm|m4v|wmv|flv|ts|mpg|mpeg))(?:\.\d{3,4})?$/i);
+        const ext = extMatch ? extMatch[1].toLowerCase() : '.mkv';
+
+        const grupo = telegramData.find(g => String(g.id) === String(destChatId));
+        if (grupo && grupo.tieneTemas && destTopicId) {
+            const { seriesName, season } = extractSeriesInfoFromTopic(destChatId, destTopicId);
+            // Detectar si el origen representa un episodio doble en esa temporada (ej: "4x01 y 4x02", "5x01 5x02")
+            const doubleRe = new RegExp(`(?:^|[^0-9a-z])${season}x(\\d{1,3})\\s*(?:y|&|-|\\s)\\s*${season}x(\\d{1,3})(?:[^0-9a-z]|$)`, 'i');
+            const mDouble = cleanSource.match(doubleRe);
+            if (mDouble) {
+                const e1 = String(parseInt(mDouble[1], 10)).padStart(2, '0');
+                const e2 = String(parseInt(mDouble[2], 10)).padStart(2, '0');
+                const code = `${season}x${e1}-${season}x${e2}`;
+                return `${seriesName ? `${seriesName} ` : ''}${code}${ext}`;
+            }
+            const ep = parseEpisodeNumber(cleanSource, season);
+            const epStr = String(ep).padStart(2, '0');
+            const base = seriesName ? `${seriesName} ${season}x${epStr}` : `${season}x${epStr}`;
+            return `${base}${ext}`;
+        }
+
+        // Canal sin temas: conservar nombre base con extensión válida (.mkv por defecto si no tenía)
+        if (extMatch) return cleanSource;
+        const dotIdx = cleanSource.lastIndexOf('.');
+        if (dotIdx > 0 && cleanSource.length - dotIdx <= 5) return cleanSource;
+        return `${cleanSource}${ext}`;
+    }
+
+    function refreshCopySelectors() {
+        if (!copySourceChannel || !copyDestChannel) return;
+
+        const prevSrc = copySourceChannel.value;
+        const prevDst = copyDestChannel.value;
+
+        copySourceChannel.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_source_channel', 'Selecciona canal origen...') : 'Selecciona canal origen...'}</option>`;
+        copyDestChannel.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_dest_channel', 'Selecciona canal destino...') : 'Selecciona canal destino...'}</option>`;
+
+        (telegramData || []).forEach(g => {
+            const optS = document.createElement('option');
+            optS.value = g.id;
+            optS.textContent = g.nombre;
+            copySourceChannel.appendChild(optS);
+
+            const optD = document.createElement('option');
+            optD.value = g.id;
+            optD.textContent = g.nombre;
+            copyDestChannel.appendChild(optD);
+        });
+
+        if (prevSrc && telegramData.some(g => String(g.id) === String(prevSrc))) {
+            copySourceChannel.value = prevSrc;
+        }
+        if (prevDst && telegramData.some(g => String(g.id) === String(prevDst))) {
+            copyDestChannel.value = prevDst;
+            populateCopyDestTopics(telegramData.find(g => String(g.id) === String(prevDst)), true);
+        } else {
+            populateCopyDestTopics(null, false);
+        }
+        updateAddCopiesButtonState();
+    }
+
+    function getFilteredCopySourceVideos() {
+        const q = normalizeSearchText(copySourceSearch ? copySourceSearch.value : '');
+        return copySourceVideos.filter(v => {
+            if (copyActiveSeasonFilter !== 'all') {
+                const tok = extractSeasonToken(v.name) || 'other';
+                if (tok !== copyActiveSeasonFilter) return false;
+            }
+            if (q && !normalizeSearchText(v.name).includes(q)) return false;
+            return true;
+        });
+    }
+
+    function renderCopySeasonPills() {
+        if (!copySeasonPills) return;
+        const tokens = new Set();
+        let hasOther = false;
+        copySourceVideos.forEach(v => {
+            const tok = extractSeasonToken(v.name);
+            if (tok) tokens.add(tok);
+            else hasOther = true;
+        });
+
+        if (tokens.size <= 1) {
+            copySeasonPills.innerHTML = '';
+            copySeasonPills.classList.add('hidden');
+            copyActiveSeasonFilter = 'all';
+            return;
+        }
+
+        const sortedTokens = Array.from(tokens).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+        copySeasonPills.innerHTML = '';
+        copySeasonPills.classList.remove('hidden');
+
+        const makePill = (val, label) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `copy-season-pill${copyActiveSeasonFilter === val ? ' active' : ''}`;
+            btn.textContent = label;
+            btn.addEventListener('click', () => {
+                copyActiveSeasonFilter = val;
+                renderCopySeasonPills();
+                renderCopySourceVideosBox();
+            });
+            return btn;
+        };
+
+        copySeasonPills.appendChild(makePill('all', `Todas (${copySourceVideos.length})`));
+        sortedTokens.forEach(tok => {
+            const cnt = copySourceVideos.filter(v => extractSeasonToken(v.name) === tok).length;
+            copySeasonPills.appendChild(makePill(tok, `${tok} (${cnt})`));
+        });
+        if (hasOther) {
+            const cnt = copySourceVideos.filter(v => !extractSeasonToken(v.name)).length;
+            copySeasonPills.appendChild(makePill('other', `Otros (${cnt})`));
+        }
+    }
+
+    function renderCopySourceVideosBox() {
+        if (!copySourceVideosBox) return;
+        const srcChatId = copySourceChannel ? copySourceChannel.value : '';
+        if (!srcChatId) {
+            const emptyHint = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.empty_source_hint', 'Elige un canal origen para ver sus vídeos disponibles.') : 'Elige un canal origen para ver sus vídeos disponibles.';
+            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">${emptyHint}</div>`;
+            if (copyPickerSummary) copyPickerSummary.textContent = '';
+            updateAddCopiesButtonState();
+            return;
+        }
+
+        const filtered = getFilteredCopySourceVideos();
+        if (copyPickerSummary) {
+            copyPickerSummary.textContent = `${copySelectedSourceKeys.size} marcados · ${filtered.length}/${copySourceVideos.length} mostrados`;
+        }
+
+        if (filtered.length === 0) {
+            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">No hay vídeos que coincidan con el filtro actual.</div>`;
+            updateAddCopiesButtonState();
+            return;
+        }
+
+        const queuedKeys = new Set(copiesList.map(it => `${it.sourceChatId}:${(it.msgIds || []).join(',') || it.sourceName}`));
+        copySourceVideosBox.innerHTML = '';
+
+        filtered.forEach(v => {
+            const key = getCopySourceKey(v);
+            const row = document.createElement('label');
+            row.className = 'copy-source-item';
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = copySelectedSourceKeys.has(key);
+            cb.addEventListener('change', () => {
+                if (cb.checked) copySelectedSourceKeys.add(key);
+                else copySelectedSourceKeys.delete(key);
+                if (copyPickerSummary) {
+                    copyPickerSummary.textContent = `${copySelectedSourceKeys.size} marcados · ${filtered.length}/${copySourceVideos.length} mostrados`;
+                }
+                updateAddCopiesButtonState();
+            });
+
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'copy-source-item-name';
+            nameSpan.textContent = v.name;
+            nameSpan.title = v.name;
+
+            row.append(cb, nameSpan);
+
+            if (queuedKeys.has(key)) {
+                const qTag = document.createElement('span');
+                qTag.className = 'copy-source-queued-tag';
+                qTag.textContent = 'En cola';
+                row.appendChild(qTag);
+            }
+
+            const szSpan = document.createElement('span');
+            szSpan.className = 'copy-source-item-size';
+            szSpan.textContent = v.size ? window.TelegramAPI.formatBytes(v.size) : '';
+            row.appendChild(szSpan);
+
+            copySourceVideosBox.appendChild(row);
+        });
+
+        updateAddCopiesButtonState();
+    }
+
+    async function loadCopySourceVideos() {
+        const srcChatId = copySourceChannel ? copySourceChannel.value : '';
+        copySourceVideos = [];
+        copySelectedSourceKeys.clear();
+        copyActiveSeasonFilter = 'all';
+
+        if (!srcChatId) {
+            renderCopySeasonPills();
+            renderCopySourceVideosBox();
+            return;
+        }
+
+        const srcTopicId = (copySourceTopic && !copySourceTopicContainer.classList.contains('hidden') && copySourceTopic.value)
+            ? copySourceTopic.value
+            : null;
+
+        if (copySourceVideosBox) {
+            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">Cargando vídeos...</div>`;
+        }
+
+        try {
+            const res = await window.TelegramAPI.getCopySourceVideos(srcChatId, srcTopicId);
+            copySourceVideos = (res && Array.isArray(res.videos)) ? res.videos : [];
+        } catch (err) {
+            copySourceVideos = [];
+            addLog(`Error cargando vídeos de origen: ${err.message}`, 'error');
+        }
+        renderCopySeasonPills();
+        renderCopySourceVideosBox();
+    }
+
+    function syncCopyDestTopicCombobox() {
+        if (!copyDestTopicSearch || !copyDestTopic) return;
+        const val = copyDestTopic.value;
+        if (!val) {
+            copyDestTopicSearch.value = '';
+            if (btnClearCopyDestTopicSearch) btnClearCopyDestTopicSearch.classList.add('hidden');
+            return;
+        }
+        const opt = copyDestTopic.options[copyDestTopic.selectedIndex];
+        copyDestTopicSearch.value = opt ? opt.textContent : '';
+        if (btnClearCopyDestTopicSearch) btnClearCopyDestTopicSearch.classList.remove('hidden');
+    }
+
+    function closeCopyDestTopicDropdown() {
+        if (!copyDestTopicDropdown) return;
+        copyDestTopicDropdown.classList.add('hidden');
+        if (copyDestTopicCombobox) copyDestTopicCombobox.classList.remove('open');
+        copyDestComboboxActiveIdx = -1;
+    }
+
+    function selectCopyDestTopicOption(topic) {
+        if (!copyDestTopic) return;
+        copyDestTopic.value = topic.id;
+        syncCopyDestTopicCombobox();
+        closeCopyDestTopicDropdown();
+        updateAddCopiesButtonState();
+    }
+
+    function openCopyDestTopicDropdown() {
+        if (!copyDestTopicDropdown || !copyDestTopicSearch || copyDestTopicSearch.disabled) return;
+        const query = normalizeSearchText(copyDestTopicSearch.value);
+        const filtered = query
+            ? copyDestComboboxTopics.filter(t => normalizeSearchText(t.nombre).includes(query))
+            : copyDestComboboxTopics;
+
+        copyDestTopicDropdown.innerHTML = '';
+        copyDestComboboxActiveIdx = -1;
+
+        if (filtered.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'combobox-empty';
+            empty.textContent = 'No se encontraron temas coincidentes';
+            copyDestTopicDropdown.appendChild(empty);
+        } else {
+            filtered.forEach((topic) => {
+                const item = document.createElement('div');
+                item.className = 'combobox-item';
+                if (String(copyDestTopic.value) === String(topic.id)) item.classList.add('selected');
+                item.textContent = topic.nombre;
+                item.dataset.id = topic.id;
+                item.addEventListener('mousedown', (e) => {
+                    e.preventDefault();
+                    selectCopyDestTopicOption(topic);
+                });
+                copyDestTopicDropdown.appendChild(item);
+            });
+        }
+        copyDestTopicDropdown.classList.remove('hidden');
+        if (copyDestTopicCombobox) copyDestTopicCombobox.classList.add('open');
+    }
+
+    function populateCopyDestTopics(grupo, preservePrev = false) {
+        if (!copyDestTopicContainer || !copyDestTopic) return;
+        const prevVal = preservePrev ? copyDestTopic.value : '';
+        copyDestTopic.innerHTML = '<option value="">Selecciona tema...</option>';
+        copyDestComboboxTopics = [];
+
+        if (!grupo || !grupo.tieneTemas) {
+            copyDestTopicContainer.classList.add('hidden');
+            closeCopyDestTopicDropdown();
+            return;
+        }
+
+        copyDestTopicContainer.classList.remove('hidden');
+        const temasFiltrados = (grupo.temas || []).filter(
+            t => String(t.id) !== '1' && (t.nombre || '').trim().toLowerCase() !== 'general'
+        );
+        copyDestComboboxTopics = temasFiltrados.map(t => ({ id: String(t.id), nombre: t.nombre }));
+        temasFiltrados.forEach(t => {
+            const opt = document.createElement('option');
+            opt.value = t.id;
+            opt.textContent = t.nombre;
+            copyDestTopic.appendChild(opt);
+        });
+
+        if (prevVal && temasFiltrados.some(t => String(t.id) === String(prevVal))) {
+            copyDestTopic.value = prevVal;
+        }
+        syncCopyDestTopicCombobox();
+        closeCopyDestTopicDropdown();
+    }
+
+    function updateAddCopiesButtonState() {
+        if (!btnAddCopiesToQueue) return;
+        const dstChatId = copyDestChannel ? copyDestChannel.value : '';
+        const dstGrupo = telegramData.find(g => String(g.id) === String(dstChatId));
+        const needsTopic = Boolean(dstGrupo && dstGrupo.tieneTemas);
+        const dstTopicId = (needsTopic && copyDestTopic) ? copyDestTopic.value : null;
+        const count = copySelectedSourceKeys.size;
+        const valid = Boolean(dstChatId && (!needsTopic || dstTopicId) && count > 0);
+        btnAddCopiesToQueue.disabled = !valid || isCopying;
+        if (btnAddCopiesToQueueText) {
+            btnAddCopiesToQueueText.textContent = count > 0
+                ? `Añadir ${count} marcado(s) a Copias`
+                : (window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.add_to_queue', 'Añadir marcados a Copias') : 'Añadir marcados a Copias');
+        }
+    }
+
+    if (btnToggleCopyPicker && copyPickerBody) {
+        btnToggleCopyPicker.addEventListener('click', () => {
+            const hidden = copyPickerBody.classList.toggle('hidden');
+            const span = btnToggleCopyPicker.querySelector('.btn-text');
+            if (span) {
+                span.textContent = hidden
+                    ? (window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.toggle_picker_show', 'Mostrar selector') : 'Mostrar selector')
+                    : (window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.toggle_picker_hide', 'Ocultar selector') : 'Ocultar selector');
+            }
+        });
+    }
+
+    if (copySourceChannel) {
+        copySourceChannel.addEventListener('change', () => {
+            const srcGrupo = telegramData.find(g => String(g.id) === String(copySourceChannel.value));
+            if (copySourceTopicContainer && copySourceTopic) {
+                copySourceTopic.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.all_topics', 'Todos los temas') : 'Todos los temas'}</option>`;
+                if (srcGrupo && srcGrupo.tieneTemas) {
+                    copySourceTopicContainer.classList.remove('hidden');
+                    (srcGrupo.temas || [])
+                        .filter(t => String(t.id) !== '1' && (t.nombre || '').trim().toLowerCase() !== 'general')
+                        .forEach(t => {
+                            const opt = document.createElement('option');
+                            opt.value = t.id;
+                            opt.textContent = t.nombre;
+                            copySourceTopic.appendChild(opt);
+                        });
+                } else {
+                    copySourceTopicContainer.classList.add('hidden');
+                }
+            }
+            loadCopySourceVideos();
+        });
+    }
+
+    if (copySourceTopic) {
+        copySourceTopic.addEventListener('change', loadCopySourceVideos);
+    }
+
+    if (copySourceSearch) {
+        copySourceSearch.addEventListener('input', renderCopySourceVideosBox);
+    }
+
+    if (btnCopySelectVisible) {
+        btnCopySelectVisible.addEventListener('click', () => {
+            getFilteredCopySourceVideos().forEach(v => copySelectedSourceKeys.add(getCopySourceKey(v)));
+            renderCopySourceVideosBox();
+        });
+    }
+
+    if (btnCopyUnselectAll) {
+        btnCopyUnselectAll.addEventListener('click', () => {
+            copySelectedSourceKeys.clear();
+            renderCopySourceVideosBox();
+        });
+    }
+
+    if (copyDestChannel) {
+        copyDestChannel.addEventListener('change', () => {
+            const dstGrupo = telegramData.find(g => String(g.id) === String(copyDestChannel.value));
+            populateCopyDestTopics(dstGrupo, false);
+            updateAddCopiesButtonState();
+        });
+    }
+
+    if (copyDestTopic) {
+        copyDestTopic.addEventListener('change', () => {
+            syncCopyDestTopicCombobox();
+            updateAddCopiesButtonState();
+        });
+    }
+
+    if (copyDestTopicSearch) {
+        copyDestTopicSearch.addEventListener('input', () => {
+            if (btnClearCopyDestTopicSearch) {
+                btnClearCopyDestTopicSearch.classList.toggle('hidden', !copyDestTopicSearch.value.trim());
+            }
+            openCopyDestTopicDropdown();
+        });
+        copyDestTopicSearch.addEventListener('focus', openCopyDestTopicDropdown);
+        copyDestTopicSearch.addEventListener('keydown', (e) => {
+            if (!copyDestTopicDropdown || copyDestTopicDropdown.classList.contains('hidden')) {
+                if (e.key === 'ArrowDown' || e.key === 'Enter') {
+                    openCopyDestTopicDropdown();
+                    e.preventDefault();
+                }
+                return;
+            }
+            const items = Array.from(copyDestTopicDropdown.querySelectorAll('.combobox-item'));
+            if (items.length === 0) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                copyDestComboboxActiveIdx = (copyDestComboboxActiveIdx + 1) % items.length;
+                items.forEach((it, i) => it.classList.toggle('active', i === copyDestComboboxActiveIdx));
+                items[copyDestComboboxActiveIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                copyDestComboboxActiveIdx = (copyDestComboboxActiveIdx - 1 + items.length) % items.length;
+                items.forEach((it, i) => it.classList.toggle('active', i === copyDestComboboxActiveIdx));
+                items[copyDestComboboxActiveIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const idx = copyDestComboboxActiveIdx >= 0 ? copyDestComboboxActiveIdx : (items.length === 1 ? 0 : -1);
+                if (idx >= 0) {
+                    const topic = copyDestComboboxTopics.find(t => String(t.id) === String(items[idx].dataset.id));
+                    if (topic) selectCopyDestTopicOption(topic);
+                }
+            } else if (e.key === 'Escape') {
+                closeCopyDestTopicDropdown();
+                syncCopyDestTopicCombobox();
+            }
+        });
+        copyDestTopicSearch.addEventListener('blur', () => {
+            setTimeout(() => {
+                closeCopyDestTopicDropdown();
+                syncCopyDestTopicCombobox();
+            }, 200);
+        });
+    }
+
+    if (btnToggleCopyDestTopicDropdown) {
+        btnToggleCopyDestTopicDropdown.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (copyDestTopicDropdown && !copyDestTopicDropdown.classList.contains('hidden')) {
+                closeCopyDestTopicDropdown();
+            } else {
+                if (copyDestTopicSearch) copyDestTopicSearch.focus();
+                openCopyDestTopicDropdown();
+            }
+        });
+    }
+
+    if (btnClearCopyDestTopicSearch) {
+        btnClearCopyDestTopicSearch.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (copyDestTopic) copyDestTopic.value = '';
+            if (copyDestTopicSearch) {
+                copyDestTopicSearch.value = '';
+                copyDestTopicSearch.focus();
+            }
+            btnClearCopyDestTopicSearch.classList.add('hidden');
+            updateAddCopiesButtonState();
+            openCopyDestTopicDropdown();
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (copyDestTopicCombobox && !copyDestTopicCombobox.contains(e.target)) {
+            closeCopyDestTopicDropdown();
+        }
+    });
+
+    if (btnAddCopiesToQueue) {
+        btnAddCopiesToQueue.addEventListener('click', () => {
+            const srcChatId = copySourceChannel ? copySourceChannel.value : '';
+            const dstChatId = copyDestChannel ? copyDestChannel.value : '';
+            const dstGrupo = telegramData.find(g => String(g.id) === String(dstChatId));
+            if (!srcChatId || !dstChatId || !dstGrupo) return;
+
+            const dstTopicId = (dstGrupo.tieneTemas && copyDestTopic) ? (copyDestTopic.value || null) : null;
+            if (dstGrupo.tieneTemas && !dstTopicId) return;
+
+            const dstTopicObj = dstTopicId ? (dstGrupo.temas || []).find(t => String(t.id) === String(dstTopicId)) : null;
+            const destLabel = dstTopicObj ? `${dstGrupo.nombre} › ${dstTopicObj.nombre}` : dstGrupo.nombre;
+
+            const selectedVideos = copySourceVideos.filter(v => copySelectedSourceKeys.has(getCopySourceKey(v)));
+            if (selectedVideos.length === 0) return;
+
+            let added = 0;
+            selectedVideos.forEach(v => {
+                const msgIdsKey = (v.msgIds || []).join(',');
+                const existing = copiesList.find(it =>
+                    String(it.sourceChatId) === String(srcChatId) &&
+                    (it.msgIds || []).join(',') === msgIdsKey &&
+                    String(it.destChatId) === String(dstChatId) &&
+                    String(it.destTopicId || '') === String(dstTopicId || '')
+                );
+                if (existing) return;
+
+                const proposed = suggestCopyTargetName(v.name, dstChatId, dstTopicId);
+                copiesList.push({
+                    id: 'cp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+                    sourceChatId: String(srcChatId),
+                    sourceTopicId: v.topicId ? String(v.topicId) : null,
+                    msgIds: Array.isArray(v.msgIds) ? v.msgIds.slice() : [],
+                    sourceName: v.name,
+                    targetName: proposed,
+                    destChatId: String(dstChatId),
+                    destTopicId: dstTopicId ? String(dstTopicId) : null,
+                    destLabel: destLabel,
+                    parts: v.parts || 1,
+                    size: v.size || 0,
+                    checked: true,
+                    status: 'Pendiente',
+                    percent: 0,
+                    error: null
+                });
+                added++;
+            });
+
+            if (added > 0) {
+                addLog(`Añadidos ${added} vídeo(s) a la cola de Copias -> '${destLabel}'.`, 'success');
+            } else {
+                addLog('Los vídeos marcados ya estaban en la cola de Copias para ese destino.', 'warning');
+            }
+
+            copySelectedSourceKeys.clear();
+            renderCopySourceVideosBox();
+            renderCopiesTable();
+            updateBadges();
+            syncCopyHeaderCheckbox();
+            checkCopyButtonState();
+        });
+    }
+
+    function syncCopyHeaderCheckbox() {
+        if (!checkAllCopies) return;
+        if (copiesList.length === 0) {
+            checkAllCopies.checked = false;
+            checkAllCopies.indeterminate = false;
+            return;
+        }
+        const allChecked = copiesList.every(i => i.checked);
+        const noneChecked = copiesList.every(i => !i.checked);
+        checkAllCopies.checked = allChecked;
+        checkAllCopies.indeterminate = !allChecked && !noneChecked;
+    }
+
+    if (checkAllCopies) {
+        checkAllCopies.addEventListener('change', () => {
+            if (isCopying) return;
+            const checked = checkAllCopies.checked;
+            copiesList.forEach(i => { i.checked = checked; });
+            renderCopiesTable();
+            checkCopyButtonState();
+        });
+    }
+
+    function setCopyLock(locked) {
+        isCopying = locked;
+        if (checkAllCopies) checkAllCopies.disabled = locked;
+        if (btnCancelCopy) {
+            btnCancelCopy.disabled = !locked;
+            if (!locked) {
+                const cancelText = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.cancel_copy', 'Cancelar copia') : 'Cancelar copia';
+                btnCancelCopy.innerHTML = `<span class="btn-icon"><svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></svg></span><span class="btn-text">${cancelText}</span>`;
+            }
+        }
+        updateAddCopiesButtonState();
+        updateBadges();
+        checkCopyButtonState();
+    }
+
+    function checkCopyButtonState() {
+        if (!btnStartCopy || !btnRetryCopy || !btnCancelCopy) return;
+        if (isCopying) {
+            btnStartCopy.disabled = true;
+            btnRetryCopy.disabled = true;
+            btnCancelCopy.disabled = false;
+        } else {
+            btnCancelCopy.disabled = true;
+            const hasChecked = copiesList.some(it => it.checked && (it.targetName || '').trim() !== '');
+            btnStartCopy.disabled = !hasChecked;
+            const hasError = copiesList.some(it => it.status === 'Error');
+            btnRetryCopy.disabled = !hasError;
+        }
+        const hasCompleted = copiesList.some(it => it.status === 'Completado');
+        const hasAny = copiesList.length > 0;
+        if (btnClearCompletedCopies) btnClearCompletedCopies.disabled = isCopying || !hasCompleted;
+        if (btnClearAllCopies) btnClearAllCopies.disabled = isCopying || !hasAny;
+    }
+
+    function renderCopiesTable() {
+        if (!copiesTableBody) return;
+        if (!copiesList || copiesList.length === 0) {
+            const emptyTitle = (window.TeleVaultI18n && window.TeleVaultI18n.t('copies.empty_title')) || 'No hay copias en la cola';
+            const emptyDesc = (window.TeleVaultI18n && window.TeleVaultI18n.t('copies.empty_desc')) || "Selecciona un canal origen y un destino arriba, marca los capítulos que quieras y pulsa 'Añadir marcados a Copias'.";
+            copiesTableBody.innerHTML = `
+                <tr class="empty-downloads-row">
+                    <td colspan="7" class="empty-table-cell">
+                        <div class="empty-state-box">
+                            <svg class="icon-svg empty-state-icon" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                            <div class="empty-state-text">${emptyTitle}</div>
+                            <div class="empty-state-subtext">${emptyDesc}</div>
+                        </div>
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        copiesTableBody.innerHTML = '';
+        const destSetsCache = new Map();
+
+        copiesList.forEach((item, idx) => {
+            const tr = document.createElement('tr');
+            const status = item.status || 'Pendiente';
+            if (status === 'Completado') tr.className = 'status-done';
+            else if (status === 'Error') tr.className = 'status-error';
+            else if (status === 'Cancelado') tr.className = 'status-cancelled';
+
+            // 1. Checkbox
+            const tdCheck = document.createElement('td');
+            tdCheck.style.textAlign = 'center';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = !!item.checked;
+            cb.disabled = isCopying;
+            cb.addEventListener('change', () => {
+                item.checked = cb.checked;
+                syncCopyHeaderCheckbox();
+                checkCopyButtonState();
+            });
+            tdCheck.appendChild(cb);
+
+            // 2. Origen
+            const tdSource = document.createElement('td');
+            tdSource.className = 'col-original';
+            const srcLabel = item.parts > 1 ? `${item.sourceName} (${item.parts} partes)` : item.sourceName;
+            tdSource.textContent = srcLabel;
+            tdSource.title = item.sourceName;
+
+            // 3. Nombre Destino (Editable) + aviso de duplicado
+            const tdTarget = document.createElement('td');
+            const wrap = document.createElement('div');
+            wrap.className = 'copy-target-cell-wrap';
+
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'copy-target-input';
+            input.value = item.targetName || '';
+            input.disabled = isCopying || status === 'Completado';
+
+            const destKey = `${item.destChatId}:${item.destTopicId || ''}`;
+            if (!destSetsCache.has(destKey)) {
+                destSetsCache.set(destKey, getDestinationExistingVideosSet(item.destChatId, item.destTopicId));
+            }
+            const destSet = destSetsCache.get(destKey);
+
+            const dupBadge = document.createElement('span');
+            dupBadge.className = 'copy-dup-badge';
+            dupBadge.textContent = '⚠️ Ya existe';
+            dupBadge.title = 'Ya existe un vídeo con este nombre en el destino';
+            const refreshDup = () => {
+                const cleanVal = getCleanVideoBaseName((input.value || '').trim()).toLowerCase();
+                const isDup = status !== 'Completado' && cleanVal && destSet.has(cleanVal);
+                dupBadge.classList.toggle('hidden', !isDup);
+            };
+            refreshDup();
+
+            input.addEventListener('input', () => {
+                item.targetName = input.value;
+                refreshDup();
+                checkCopyButtonState();
+            });
+
+            wrap.append(input, dupBadge);
+            tdTarget.appendChild(wrap);
+
+            // 4. Destino
+            const tdDest = document.createElement('td');
+            tdDest.className = 'col-destino';
+            tdDest.textContent = item.destLabel || '';
+            tdDest.title = item.destLabel || '';
+
+            // 5. Tamaño
+            const tdSize = document.createElement('td');
+            tdSize.className = 'col-size';
+            tdSize.textContent = item.size > 0 ? window.TelegramAPI.formatBytes(item.size) : '—';
+
+            // 6. Estado
+            const tdStatus = document.createElement('td');
+            tdStatus.className = 'col-status';
+            if (status === 'Completado') {
+                tdStatus.textContent = 'Completado';
+            } else if (status === 'Error') {
+                tdStatus.textContent = item.error ? `Error: ${item.error}` : 'Error';
+                tdStatus.title = item.error || '';
+            } else {
+                tdStatus.textContent = status;
+            }
+
+            // 7. Eliminar
+            const tdAction = document.createElement('td');
+            tdAction.className = 'td-delete';
+            if (!status.startsWith('Copiando') && !status.startsWith('Esperando')) {
+                const btnDel = document.createElement('button');
+                btnDel.type = 'button';
+                btnDel.className = 'btn-delete-row-icon';
+                btnDel.innerHTML = SVG.trash;
+                btnDel.disabled = isCopying;
+                btnDel.title = 'Quitar de la cola de copias';
+                btnDel.addEventListener('click', () => {
+                    if (isCopying) return;
+                    copiesList.splice(idx, 1);
+                    renderCopiesTable();
+                    renderCopySourceVideosBox();
+                    updateBadges();
+                    syncCopyHeaderCheckbox();
+                    checkCopyButtonState();
+                });
+                tdAction.appendChild(btnDel);
+            }
+
+            tr.append(tdCheck, tdSource, tdTarget, tdDest, tdSize, tdStatus, tdAction);
+            copiesTableBody.appendChild(tr);
+        });
+    }
+
+    function stopCopyTracking() {
+        if (copyEventSource) {
+            try { copyEventSource.close(); } catch (e) {}
+            copyEventSource = null;
+        }
+        if (copyPollInterval) {
+            clearInterval(copyPollInterval);
+            copyPollInterval = null;
+        }
+    }
+
+    function applyCopyProgressData(prog) {
+        if (!prog) return;
+        if (Array.isArray(prog.queue)) {
+            prog.queue.forEach(qItem => {
+                const local = copiesList.find(it => it.id === qItem.id);
+                if (local) {
+                    local.status = qItem.status;
+                    local.percent = qItem.percent;
+                    local.error = qItem.error;
+                    if (qItem.status === 'Completado') {
+                        local.checked = false;
+                    }
+                }
+            });
+            renderCopiesTable();
+            updateBadges();
+            syncCopyHeaderCheckbox();
+            checkCopyButtonState();
+        }
+
+        if (Array.isArray(prog.logs)) {
+            prog.logs.forEach(l => {
+                const k = `${l.ts}_${l.msg}`;
+                if (!seenCopyLogs.has(k)) {
+                    seenCopyLogs.add(k);
+                    addLog(l.msg, l.type || 'info');
+                }
+            });
+        }
+
+        if (!prog.active && isCopying) {
+            stopCopyTracking();
+            setCopyLock(false);
+            renderCopiesTable();
+            updateBadges();
+            syncCopyHeaderCheckbox();
+            checkCopyButtonState();
+            refreshSidebar();
+        }
+    }
+
+    function startCopyPolling() {
+        stopCopyTracking();
+        seenCopyLogs.clear();
+
+        const startFallback = () => {
+            if (copyPollInterval) return;
+            copyPollInterval = setInterval(async () => {
+                try {
+                    const prog = await window.TelegramAPI.getCopyProgress();
+                    applyCopyProgressData(prog);
+                } catch (e) {}
+            }, 600);
+        };
+
+        if (window.TelegramAPI && typeof window.TelegramAPI.createCopyProgressSource === 'function') {
+            copyEventSource = window.TelegramAPI.createCopyProgressSource(
+                (data) => applyCopyProgressData(data),
+                () => {
+                    if (copyEventSource) {
+                        try { copyEventSource.close(); } catch (e) {}
+                        copyEventSource = null;
+                    }
+                    startFallback();
+                }
+            );
+            if (!copyEventSource) startFallback();
+        } else {
+            startFallback();
+        }
+    }
+
+    async function executeCopyProcess() {
+        const checkedItems = copiesList.filter(it => it.checked && (it.targetName || '').trim() !== '');
+        if (checkedItems.length === 0) return;
+
+        checkedItems.forEach(it => {
+            it.status = 'En cola ⏳';
+            it.percent = 0;
+            it.error = null;
+        });
+
+        setCopyLock(true);
+        renderCopiesTable();
+
+        const payload = checkedItems.map(it => ({
+            id: it.id,
+            sourceChatId: it.sourceChatId,
+            sourceTopicId: it.sourceTopicId,
+            msgIds: it.msgIds,
+            sourceName: it.sourceName,
+            targetName: it.targetName.trim(),
+            destChatId: it.destChatId,
+            destTopicId: it.destTopicId,
+            destLabel: it.destLabel,
+            size: it.size || 0
+        }));
+
+        try {
+            await window.TelegramAPI.startCopy(payload);
+            startCopyPolling();
+        } catch (err) {
+            setCopyLock(false);
+            checkedItems.forEach(it => {
+                it.status = 'Error';
+                it.error = err.message;
+            });
+            renderCopiesTable();
+            checkCopyButtonState();
+            addLog(`Error al iniciar copia: ${err.message}`, 'error');
+        }
+    }
+
+    if (btnStartCopy) {
+        btnStartCopy.addEventListener('click', () => {
+            if (!isCopying) executeCopyProcess();
+        });
+    }
+
+    if (btnRetryCopy) {
+        btnRetryCopy.addEventListener('click', () => {
+            if (isCopying) return;
+            copiesList.forEach(it => {
+                if (it.status === 'Error') {
+                    it.checked = true;
+                    it.status = 'Pendiente';
+                    it.error = null;
+                } else {
+                    it.checked = false;
+                }
+            });
+            syncCopyHeaderCheckbox();
+            renderCopiesTable();
+            checkCopyButtonState();
+            executeCopyProcess();
+        });
+    }
+
+    if (btnCancelCopy) {
+        btnCancelCopy.addEventListener('click', async () => {
+            if (!isCopying) return;
+            btnCancelCopy.disabled = true;
+            const cancellingText = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.cancelling_copy', 'Cancelando copia...') : 'Cancelando copia...';
+            btnCancelCopy.innerHTML = `<span class="btn-icon">${SVG.spinner}</span><span class="btn-text">${cancellingText}</span>`;
+            try {
+                await window.TelegramAPI.cancelCopy();
+            } catch (e) {
+                addLog(`Error al cancelar copia: ${e.message}`, 'error');
+            }
+        });
+    }
+
+    if (btnClearCompletedCopies) {
+        btnClearCompletedCopies.addEventListener('click', async () => {
+            if (isCopying) return;
+            const before = copiesList.length;
+            copiesList = copiesList.filter(it => it.status !== 'Completado');
+            await window.TelegramAPI.clearCopies('completed');
+            renderCopiesTable();
+            renderCopySourceVideosBox();
+            updateBadges();
+            syncCopyHeaderCheckbox();
+            checkCopyButtonState();
+            addLog(`Eliminadas ${before - copiesList.length} copia(s) completadas de la tabla.`, 'info');
+        });
+    }
+
+    if (btnClearAllCopies) {
+        btnClearAllCopies.addEventListener('click', async () => {
+            if (isCopying) return;
+            copiesList = [];
+            await window.TelegramAPI.clearCopies('all');
+            renderCopiesTable();
+            renderCopySourceVideosBox();
+            updateBadges();
+            syncCopyHeaderCheckbox();
+            checkCopyButtonState();
+            addLog('Tabla de copias vaciada.', 'info');
+        });
+    }
+
     // ------------------------------------------------- Nombres de episodio/serie
     function parseEpisodeNumber(filename, seasonHint = null) {
         if (!filename) return 1;
@@ -2748,25 +3903,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         return 1;
     }
 
-    function getSeriesInfo(categoryId, topicId) {
+    function extractSeriesInfoFromTopic(categoryId, topicId, fallbackSelectEl = null) {
         let seriesName = '';
         let season = 1;
 
-        if (serieNuevaCheck && serieNuevaCheck.checked) {
-            seriesName = nombreSerieInput.value.trim();
-            season = parseInt(temporadaInput.value.trim(), 10) || 1;
-            return { seriesName, season };
-        }
-
-        const grupo = telegramData.find(g => g.id === categoryId);
+        const grupo = telegramData.find(g => String(g.id) === String(categoryId));
         let topicName = '';
         if (grupo && grupo.temas) {
-            const tId = topicId || (subcategoriaSelect ? subcategoriaSelect.value : null);
-            const tema = grupo.temas.find(t => String(t.id) === String(tId));
+            const tema = grupo.temas.find(t => String(t.id) === String(topicId));
             if (tema) topicName = tema.nombre.trim();
         }
-        if (!topicName && subcategoriaSelect && subcategoriaSelect.selectedIndex >= 0) {
-            const opt = subcategoriaSelect.options[subcategoriaSelect.selectedIndex];
+        if (!topicName && fallbackSelectEl && fallbackSelectEl.selectedIndex >= 0) {
+            const opt = fallbackSelectEl.options[fallbackSelectEl.selectedIndex];
             if (opt && opt.value) topicName = opt.text.trim();
         }
 
@@ -2788,6 +3936,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
         return { seriesName, season };
+    }
+
+    function getSeriesInfo(categoryId, topicId) {
+        if (serieNuevaCheck && serieNuevaCheck.checked) {
+            return {
+                seriesName: nombreSerieInput.value.trim(),
+                season: parseInt(temporadaInput.value.trim(), 10) || 1
+            };
+        }
+        const tId = topicId || (subcategoriaSelect ? subcategoriaSelect.value : null);
+        return extractSeriesInfoFromTopic(categoryId, tId, subcategoriaSelect);
     }
 
     function getSeriesBaseCode(filename, categoryId, topicId) {

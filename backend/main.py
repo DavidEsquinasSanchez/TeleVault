@@ -305,6 +305,7 @@ cancelled_uploads = set() # claves de subida canceladas por el usuario
 trackers = {}            # clave de subida -> SpeedTracker (para el tiempo restante)
 refresh_task: Optional[asyncio.Task] = None
 refresh_guard = asyncio.Lock()
+active_channel_scans: set = set()
 dialog_lock = asyncio.Lock()
 
 active_download_task: Optional[asyncio.Task] = None
@@ -330,6 +331,27 @@ def add_download_log(msg: str, log_type: str = "info"):
     download_state["logs"].append({"msg": msg, "type": log_type, "ts": time.time()})
     if len(download_state["logs"]) > 150:
         download_state["logs"].pop(0)
+
+
+active_copy_task: Optional[asyncio.Task] = None
+copy_state = {
+    "active": False,
+    "status": "Inactivo",
+    "percent": 0,
+    "current_file": "",
+    "file_index": 0,
+    "total_files": 0,
+    "queue": [],
+    "error": None,
+    "logs": []
+}
+
+
+def add_copy_log(msg: str, log_type: str = "info"):
+    log.info("[COPY] %s", msg)
+    copy_state["logs"].append({"msg": msg, "type": log_type, "ts": time.time()})
+    if len(copy_state["logs"]) > 150:
+        copy_state["logs"].pop(0)
 
 
 class RateLimiter:
@@ -2040,7 +2062,7 @@ async def health():
         "configured": is_configured,
         "telegram": bool(client and client.is_connected()),
         "bot": bot_username,
-        "scanning": bool(refresh_task and not refresh_task.done()),
+        "scanning": bool((refresh_task and not refresh_task.done()) or active_channel_scans),
         "uploads": len(active_uploads),
         "uptime": int(time.time() - started_at),
         "version": vinfo.get("version", "v3.2.0"),
@@ -2438,6 +2460,15 @@ async def check_channel_api(channelInput: str = Form(...)):
     }
 
 
+async def _scan_added_channel(cid: int):
+    """Escanea un canal recién añadido marcando actividad para /api/health."""
+    active_channel_scans.add(cid)
+    try:
+        return await load_group(cid, rescan=True)
+    finally:
+        active_channel_scans.discard(cid)
+
+
 @app.post("/api/channels/add")
 async def add_channel_api(channelInput: str = Form(...)):
     """Añade un canal por enlace, username o ID tras validar permisos en Telegram."""
@@ -2453,7 +2484,11 @@ async def add_channel_api(channelInput: str = Form(...)):
             if not c.get("visible", True):
                 c["visible"] = True
                 save_channels(channels)
-                asyncio.create_task(load_group(cid, rescan=True))
+                scan_task = asyncio.create_task(_scan_added_channel(cid))
+                try:
+                    await asyncio.wait_for(asyncio.shield(scan_task), timeout=15.0)
+                except asyncio.TimeoutError:
+                    pass
                 return {"ok": True, "channel": c, "message": f"Canal '{title}' reactivado correctamente."}
             return {"ok": False, "channel": c, "message": f"El canal '{title}' ya está en tu lista."}
 
@@ -2470,7 +2505,11 @@ async def add_channel_api(channelInput: str = Form(...)):
     if order_cfg.get("channels"):
         order_cfg["channels"] = [str(c["id"]) for c in sorted(channels, key=lambda x: natural_sort_key(x.get("title", "")))]
         save_sidebar_order(order_cfg)
-    asyncio.create_task(load_group(cid, rescan=True))
+    scan_task = asyncio.create_task(_scan_added_channel(cid))
+    try:
+        await asyncio.wait_for(asyncio.shield(scan_task), timeout=15.0)
+    except asyncio.TimeoutError:
+        pass
     log.info("Canal añadido: %s (id=%s, foro=%s)", title, cid, forum)
     return {"ok": True, "channel": new_channel, "message": f"Canal '{title}' añadido con éxito."}
 
@@ -2577,6 +2616,41 @@ async def rescan_channels_api():
     return {"ok": True, "message": "Reescaneo profundo iniciado"}
 
 
+async def _create_single_topic(chat: int, name: str, existing_names: Optional[set] = None) -> dict:
+    """Crea un único tema en un grupo-foro de Telegram, manejando duplicados y 429 retry_after."""
+    known = existing_names if existing_names is not None else {v.lower() for v in read_cached(str(chat))[0].values()}
+    if name.lower() in known:
+        return {"success": False, "reason": "duplicate"}
+
+    result = {}
+    for attempt in range(3):
+        try:
+            result = await asyncio.to_thread(_bot_api_create_topic, chat, name)
+        except Exception as e:
+            log.error("Error al crear el tema: %s", public_error(e))
+            raise HTTPException(500, public_error(e))
+
+        if result.get("ok"):
+            topic_id = result["result"]["message_thread_id"]
+            log.info("Tema creado: id=%s nombre=%s", topic_id, name)
+            cache_add_topic(chat, topic_id, name)
+            if existing_names is not None:
+                existing_names.add(name.lower())
+            return {"success": True, "topic": {"id": str(topic_id), "nombre": name}}
+
+        if result.get("error_code") == 429 and attempt < 2:
+            retry_after = float((result.get("parameters") or {}).get("retry_after", 2))
+            wait_s = min(max(retry_after, 0.5) + 0.5, 30.0)
+            log.warning("Telegram 429 al crear tema '%s'; esperando %.1fs...", name, wait_s)
+            await asyncio.sleep(wait_s)
+            continue
+        break
+
+    reason = result.get("description", "Error desconocido")
+    log.warning("No se pudo crear el tema en Telegram: %s", reason)
+    return {"success": False, "reason": reason}
+
+
 @app.post("/api/create_topic")
 async def create_topic(categoryId: str = Form(...), topicName: str = Form(...)):
     chat = validate_chat(categoryId)
@@ -2591,23 +2665,53 @@ async def create_topic(categoryId: str = Form(...), topicName: str = Form(...)):
     if not getattr(entity, "forum", False):
         raise HTTPException(400, "Este canal no tiene temas")
 
-    if name.lower() in {v.lower() for v in read_cached(str(chat))[0].values()}:
-        return {"success": False, "reason": "duplicate"}
+    return await _create_single_topic(chat, name)
+
+
+@app.post("/api/create_topics_batch")
+async def create_topics_batch(
+    categoryId: str = Form(...),
+    seriesName: str = Form(...),
+    totalSeasons: int = Form(...),
+):
+    """Crea temas desde Temporada 1 hasta totalSeasons para una serie en un grupo-foro."""
+    chat = validate_chat(categoryId)
+    clean_series = re.sub(r"[\x00-\x1f\x7f]", "", seriesName or "").strip()
+    if not clean_series or len(clean_series) > 108:
+        raise HTTPException(400, "El nombre de la serie debe tener entre 1 y 108 caracteres")
+    if totalSeasons < 1 or totalSeasons > 100:
+        raise HTTPException(400, "El total de temporadas debe estar entre 1 y 100")
 
     try:
-        result = await asyncio.to_thread(_bot_api_create_topic, chat, name)
+        entity = await client.get_entity(chat)
     except Exception as e:
-        log.error("Error al crear el tema: %s", public_error(e))
         raise HTTPException(500, public_error(e))
+    if not getattr(entity, "forum", False):
+        raise HTTPException(400, "Este canal no tiene temas")
 
-    if result.get("ok"):
-        topic_id = result["result"]["message_thread_id"]
-        log.info("Tema creado: id=%s nombre=%s", topic_id, name)
-        cache_add_topic(chat, topic_id, name)
-        return {"success": True, "topic": {"id": str(topic_id), "nombre": name}}
-    reason = result.get("description", "Error desconocido")
-    log.warning("No se pudo crear el tema en Telegram: %s", reason)
-    return {"success": False, "reason": reason}
+    existing_names = {v.lower() for v in read_cached(str(chat))[0].values()}
+    created = []
+    skipped = []
+    errors_list = []
+
+    for season in range(1, totalSeasons + 1):
+        topic_name = f"{clean_series} - Temporada {season}"
+        res = await _create_single_topic(chat, topic_name, existing_names=existing_names)
+        if res.get("success"):
+            created.append(res["topic"])
+            if season < totalSeasons:
+                await asyncio.sleep(0.35)
+        elif res.get("reason") == "duplicate":
+            skipped.append(topic_name)
+        else:
+            errors_list.append({"name": topic_name, "reason": res.get("reason", "Error desconocido")})
+
+    return {
+        "success": bool(created or skipped),
+        "created": created,
+        "skipped": skipped,
+        "errors": errors_list,
+    }
 
 
 def _bot_api_create_topic(chat_id: int, name: str) -> dict:
@@ -2891,6 +2995,8 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
     Restaura el nombre o la extensión original si difiere:
     1) De los metadatos [orig:...] guardados en Telegram (para archivos subidos con esta versión).
     2) De la inspección de cabecera binaria (para archivos existentes o sin etiqueta).
+    3) Del nombre de archivo adjunto en Telegram (DocumentAttributeFilename).
+    4) Si no tiene ninguna extensión previa, asigna '.mkv' por defecto.
     """
     target_ext = None
     orig_meta = extract_original_meta(msg) if msg else None
@@ -2906,10 +3012,24 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
             target_ext = detected.lower()
             add_download_log(f"Formato detectado por firma binaria (Magic Bytes): {target_ext}", "info")
 
+    if not target_ext and msg:
+        doc = getattr(msg, "document", None)
+        for attr in (getattr(doc, "attributes", []) or []):
+            if isinstance(attr, types.DocumentAttributeFilename) and attr.file_name:
+                _, ext = os.path.splitext(attr.file_name)
+                if ext:
+                    target_ext = ext.lower()
+                    add_download_log(f"Formato obtenido del nombre adjunto en Telegram: {target_ext}", "info")
+                    break
+
+    base, cur_ext = os.path.splitext(current_name)
+    if not target_ext and not cur_ext:
+        target_ext = ".mkv"
+        add_download_log(f"Sin extensión previa ni formato detectado; asignando extensión por defecto: {target_ext}", "info")
+
     if target_ext:
-        base, cur_ext = os.path.splitext(current_name)
         if cur_ext.lower() != target_ext:
-            restored = f"{base}{target_ext}"
+            restored = f"{base}{target_ext}" if cur_ext else f"{current_name}{target_ext}"
             add_download_log(f"Restaurando formato original: '{current_name}' -> '{restored}'", "info")
             return restored
 
@@ -3770,6 +3890,408 @@ async def stream_download_progress(request: Request):
                     "logs": download_state["logs"][-25:]
                 }
 
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+                if not payload["active"]:
+                    idle_cycles += 1
+                    if idle_cycles >= 2:
+                        break
+
+                await asyncio.sleep(0.4)
+        except asyncio.CancelledError:
+            pass
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# COPIA DIRECTA ENTRE CANALES / TEMAS DE TELEGRAM (SERVER-SIDE)
+# ---------------------------------------------------------------------------
+@app.get("/api/copy_source_videos")
+async def get_copy_source_videos(chatId: str, topicId: Optional[str] = None):
+    """Devuelve los vídeos en caché de un canal/tema origen con sus message IDs reales."""
+    chat = validate_chat(chatId)
+    t_id = None
+    if topicId is not None and str(topicId).strip() and str(topicId) != "null":
+        try:
+            t_id = int(topicId)
+        except ValueError:
+            raise HTTPException(400, "topicId no válido")
+
+    _, cached_videos = read_cached(str(chat))
+    logical = {}
+    for mid_str, item_val in cached_videos.items():
+        if len(item_val) < 2:
+            continue
+        tid = item_val[0]
+        vname = item_val[1]
+        vsize = item_val[2] if len(item_val) > 2 else 0
+        if t_id is not None and tid != t_id:
+            continue
+        base = get_multipart_base(vname) or vname
+        entry = logical.setdefault(base, {
+            "name": base,
+            "topicId": tid,
+            "parts": [],
+            "size": 0,
+        })
+        entry["parts"].append((int(mid_str), vname, vsize))
+        entry["size"] += vsize
+
+    items = []
+    for base in sorted(logical.keys(), key=natural_sort_key):
+        entry = logical[base]
+        parts = sorted(entry["parts"], key=lambda x: natural_sort_key(x[1]))
+        items.append({
+            "name": entry["name"],
+            "topicId": entry["topicId"],
+            "msgIds": [p[0] for p in parts],
+            "parts": len(parts),
+            "size": entry["size"],
+        })
+
+    return {"ok": True, "videos": items}
+
+
+async def _send_copied_media_with_retries(dst_entity, msg, caption: str, topic_id: Optional[int], curr_queue_item: Optional[dict], label: str):
+    """Envía msg.media al destino sin descargar ni re-subir, manejando FloodWait y errores transitorios."""
+    last = None
+    for attempt in range(1, SEND_ATTEMPTS + 1):
+        try:
+            return await client.send_file(
+                dst_entity,
+                msg.media,
+                caption=caption,
+                reply_to=topic_id,
+                silent=True,
+            )
+        except errors.ChatForwardsRestrictedError:
+            raise RuntimeError("El canal origen tiene restringido el reenvío o copia de contenido.")
+        except (errors.ChatWriteForbiddenError, errors.ChatAdminRequiredError):
+            raise RuntimeError("El bot no tiene permisos para escribir en el canal/tema destino.")
+        except errors.FloodWaitError as e:
+            last = e
+            wait = e.seconds + 1
+            status_str = f"Esperando a Telegram ({wait}s)"
+            copy_state["status"] = status_str
+            if curr_queue_item:
+                curr_queue_item["status"] = status_str
+            add_copy_log(f"FloodWait al copiar '{label}': esperando {wait}s...", "warning")
+            await asyncio.sleep(wait)
+        except (ConnectionError, TimeoutError, asyncio.TimeoutError, OSError) as e:
+            last = e
+            if attempt == SEND_ATTEMPTS:
+                break
+            if client and not client.is_connected():
+                try:
+                    await client.connect()
+                except Exception as ce:
+                    log.warning("No se pudo reconectar durante copia: %s", public_error(ce))
+            await asyncio.sleep(min(2 ** attempt, 20))
+    raise last
+
+
+async def run_copy_task(items_to_copy: list):
+    """Copia en cola cada vídeo seleccionado entre canales/temas directamente en los servidores de Telegram."""
+    global active_copy_task
+    started_total = time.monotonic()
+    total_items = len(items_to_copy)
+    add_copy_log(f"[INICIO COPIA] {total_items} elemento(s)", "info")
+    copy_state["active"] = True
+    copy_state["error"] = None
+    copy_state["total_files"] = total_items
+    copied_any = False
+
+    try:
+        entity_cache = {}
+        for item_idx, item in enumerate(items_to_copy, 1):
+            copy_state["file_index"] = item_idx
+            target_name = item["target_name"]
+            src_chat_id = item["source_chat_id"]
+            dst_chat_id = item["dest_chat_id"]
+            dst_topic_id = item.get("dest_topic_id")
+            parts = item["parts"]
+            num_parts = len(parts)
+
+            curr_queue_item = None
+            if item_idx - 1 < len(copy_state.get("queue", [])):
+                curr_queue_item = copy_state["queue"][item_idx - 1]
+                curr_queue_item["status"] = "Copiando..."
+                curr_queue_item["percent"] = 0
+                curr_queue_item["error"] = None
+
+            copy_state["current_file"] = target_name
+            copy_state["status"] = f"Copiando {item_idx}/{total_items}: {target_name}"
+            copy_state["percent"] = int(((item_idx - 1) / max(total_items, 1)) * 100)
+
+            try:
+                if src_chat_id not in entity_cache:
+                    entity_cache[src_chat_id] = await client.get_entity(src_chat_id)
+                if dst_chat_id not in entity_cache:
+                    entity_cache[dst_chat_id] = await client.get_entity(dst_chat_id)
+                src_entity = entity_cache[src_chat_id]
+                dst_entity = entity_cache[dst_chat_id]
+
+                for p_idx, (mid, src_part_name, src_part_size) in enumerate(parts, 1):
+                    msg = await client.get_messages(src_entity, ids=mid)
+                    if not msg or not getattr(msg, "media", None):
+                        raise RuntimeError(f"No se encontró el mensaje #{mid} ({src_part_name}) en Telegram")
+
+                    if num_parts > 1:
+                        suffix_match = re.search(r"(\.\d{3,4})$", src_part_name)
+                        part_suffix = suffix_match.group(1) if suffix_match else f".{p_idx:03d}"
+                        base_target = get_multipart_base(target_name) or target_name
+                        part_target_name = f"{base_target}{part_suffix}"
+                    else:
+                        part_target_name = target_name
+
+                    orig_ref = extract_original_meta(msg) or src_part_name
+                    caption = part_target_name
+                    if orig_ref and orig_ref != part_target_name:
+                        caption = f"{part_target_name}\n[orig:{orig_ref}]"
+
+                    sent = await _send_copied_media_with_retries(
+                        dst_entity, msg, caption, dst_topic_id, curr_queue_item, part_target_name
+                    )
+                    copied_sz = src_part_size or video_size(msg)
+                    cache_add_video(dst_chat_id, sent.id, dst_topic_id, part_target_name, copied_sz)
+                    copied_any = True
+
+                    if curr_queue_item:
+                        curr_queue_item["percent"] = int((p_idx / num_parts) * 100)
+                    if p_idx < num_parts:
+                        await asyncio.sleep(0.4)
+
+                if curr_queue_item:
+                    curr_queue_item["status"] = "Completado"
+                    curr_queue_item["percent"] = 100
+                    curr_queue_item["error"] = None
+                add_copy_log(f"[{item_idx}/{total_items}] Copiado: '{target_name}'", "success")
+
+                if item_idx < total_items:
+                    await asyncio.sleep(0.5)
+
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                err_txt = public_error(e)
+                if curr_queue_item:
+                    curr_queue_item["status"] = "Error"
+                    curr_queue_item["error"] = err_txt
+                add_copy_log(f"Error copiando '{target_name}': {err_txt}", "error")
+
+        if copied_any:
+            cfg = load_app_config()
+            if cfg.get("owner_chat_id"):
+                asyncio.create_task(push_cloud_cache_backup(manual=False))
+
+        total_elapsed = max(time.monotonic() - started_total, 0.001)
+        has_errors = any(it.get("status") == "Error" for it in copy_state.get("queue", []))
+        if has_errors:
+            copy_state["status"] = "Finalizado con errores"
+            add_copy_log(f"[FIN] Copias finalizadas con errores en {total_elapsed:.0f}s.", "warning")
+        else:
+            copy_state["status"] = "Finalizado OK"
+            add_copy_log(f"[FIN] Todas las copias finalizadas con éxito en {total_elapsed:.0f}s.", "success")
+        copy_state["percent"] = 100
+
+    except asyncio.CancelledError:
+        add_copy_log("Copia cancelada por el usuario.", "warning")
+        copy_state["status"] = "Cancelado"
+        for it in copy_state.get("queue", []):
+            if it.get("status") not in ("Completado", "Error"):
+                it["status"] = "Cancelado"
+    except Exception as e:
+        err_msg = public_error(e)
+        add_copy_log(f"Error en el proceso de copia: {err_msg}", "error")
+        copy_state["status"] = f"Error: {err_msg}"
+        copy_state["error"] = err_msg
+        for it in copy_state.get("queue", []):
+            if it.get("status") not in ("Completado", "Error"):
+                it["status"] = "Error"
+                it["error"] = err_msg
+    finally:
+        copy_state["active"] = False
+        active_copy_task = None
+
+
+@app.post("/api/copy")
+async def start_copy(itemsJson: str = Form(...)):
+    """Inicia una cola de copias server-side entre canales o temas de Telegram."""
+    global active_copy_task
+    if active_copy_task and not active_copy_task.done():
+        raise HTTPException(409, "Ya hay una copia en curso")
+    if not client or not client.is_connected():
+        raise HTTPException(503, "El cliente de Telegram no está conectado")
+
+    try:
+        raw_items = json.loads(itemsJson)
+    except Exception:
+        raise HTTPException(400, "Formato JSON de elementos inválido")
+
+    if not isinstance(raw_items, list) or not raw_items:
+        raise HTTPException(400, "Debes seleccionar al menos un vídeo para copiar")
+
+    items_to_copy = []
+    cached_by_chat = {}
+
+    for it in raw_items:
+        src_chat = validate_chat(str(it.get("sourceChatId", "")))
+        dst_chat, dst_topic = validate_target(str(it.get("destChatId", "")), it.get("destTopicId"))
+        target_name = sanitize_name(str(it.get("targetName") or it.get("sourceName") or "").strip())
+        if not target_name:
+            raise HTTPException(400, "El nombre destino no puede estar vacío")
+        src_name = str(it.get("sourceName") or target_name).strip()
+
+        if str(src_chat) not in cached_by_chat:
+            _, cached_by_chat[str(src_chat)] = read_cached(str(src_chat))
+        cached_videos = cached_by_chat[str(src_chat)]
+
+        parts = []
+        total_size = 0
+        raw_mids = it.get("msgIds")
+        if isinstance(raw_mids, list) and raw_mids:
+            for m_id in raw_mids:
+                item_val = cached_videos.get(str(m_id))
+                if item_val and len(item_val) >= 2:
+                    vsize = item_val[2] if len(item_val) > 2 else 0
+                    parts.append((int(m_id), item_val[1], vsize))
+                    total_size += vsize
+                else:
+                    parts.append((int(m_id), src_name, 0))
+        else:
+            src_topic = None
+            if it.get("sourceTopicId") is not None and str(it.get("sourceTopicId")).strip() not in ("", "null"):
+                try:
+                    src_topic = int(it["sourceTopicId"])
+                except ValueError:
+                    src_topic = None
+            base = get_multipart_base(src_name) or src_name
+            for mid_str, item_val in cached_videos.items():
+                if len(item_val) < 2:
+                    continue
+                if src_topic is not None and item_val[0] != src_topic:
+                    continue
+                v_base = get_multipart_base(item_val[1]) or item_val[1]
+                if v_base.lower() == base.lower():
+                    vsize = item_val[2] if len(item_val) > 2 else 0
+                    parts.append((int(mid_str), item_val[1], vsize))
+                    total_size += vsize
+
+        if not parts:
+            raise HTTPException(404, f"No se encontró el vídeo origen '{src_name}' en caché")
+
+        parts.sort(key=lambda x: natural_sort_key(x[1]))
+        items_to_copy.append({
+            "id": it.get("id") or f"cp_{uuid.uuid4().hex[:8]}",
+            "source_chat_id": src_chat,
+            "dest_chat_id": dst_chat,
+            "dest_topic_id": dst_topic,
+            "source_name": src_name,
+            "target_name": target_name,
+            "dest_label": str(it.get("destLabel") or ""),
+            "parts": parts,
+            "size": int(it.get("size") or 0) or total_size,
+        })
+
+    queue_items = [
+        {
+            "id": item["id"],
+            "sourceName": item["source_name"],
+            "targetName": item["target_name"],
+            "destChatId": str(item["dest_chat_id"]),
+            "destTopicId": str(item["dest_topic_id"]) if item["dest_topic_id"] is not None else None,
+            "destLabel": item["dest_label"],
+            "parts": len(item["parts"]),
+            "size": item["size"],
+            "status": "Pendiente",
+            "percent": 0,
+            "error": None,
+        }
+        for item in items_to_copy
+    ]
+
+    copy_state["logs"].clear()
+    copy_state["status"] = "Iniciando copia..."
+    copy_state["percent"] = 0
+    copy_state["current_file"] = ""
+    copy_state["file_index"] = 0
+    copy_state["total_files"] = len(items_to_copy)
+    copy_state["error"] = None
+    copy_state["active"] = True
+    copy_state["queue"] = queue_items
+
+    active_copy_task = asyncio.create_task(run_copy_task(items_to_copy))
+    return {"ok": True, "total_items": len(items_to_copy)}
+
+
+@app.post("/api/cancel_copy")
+async def cancel_copy():
+    global active_copy_task
+    if active_copy_task and not active_copy_task.done():
+        active_copy_task.cancel()
+        add_copy_log("Cancelación de copia solicitada por el usuario.", "warning")
+        return {"ok": True, "message": "Copia cancelada"}
+    return {"ok": False, "message": "No hay copias activas"}
+
+
+@app.post("/api/clear_copies")
+async def clear_copies(mode: Optional[str] = Form("completed")):
+    if mode == "all":
+        if copy_state.get("active"):
+            copy_state["queue"] = [
+                it for it in copy_state.get("queue", [])
+                if it.get("status", "").startswith("Copiando")
+                or it.get("status", "").startswith("Esperando")
+            ]
+        else:
+            copy_state["queue"] = []
+    else:
+        copy_state["queue"] = [
+            it for it in copy_state.get("queue", [])
+            if it.get("status") != "Completado"
+        ]
+    return {"ok": True, "queue": copy_state["queue"]}
+
+
+def _build_copy_progress_payload() -> dict:
+    return {
+        "active": copy_state["active"],
+        "status": copy_state["status"],
+        "percent": copy_state["percent"],
+        "current_file": copy_state["current_file"],
+        "file_index": copy_state["file_index"],
+        "total_files": copy_state["total_files"],
+        "queue": copy_state.get("queue", []),
+        "error": copy_state["error"],
+        "logs": copy_state["logs"][-25:],
+    }
+
+
+@app.get("/api/copy_progress")
+async def get_copy_progress():
+    return _build_copy_progress_payload()
+
+
+@app.get("/api/copy_progress/stream")
+async def stream_copy_progress(request: Request):
+    """Emite eventos SSE con el progreso en tiempo real de las copias en cola."""
+    async def event_generator():
+        idle_cycles = 0
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+
+                payload = _build_copy_progress_payload()
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
                 if not payload["active"]:

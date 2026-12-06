@@ -165,6 +165,23 @@ const TelegramAPI = {
         }
     },
 
+    async createTopicsBatch(categoryId, seriesName, totalSeasons) {
+        addLog(`Creando ${totalSeasons} tema(s) en Telegram para '${seriesName}' (Temporada 1 a ${totalSeasons})...`, "info");
+        try {
+            const formData = new FormData();
+            formData.append('categoryId', categoryId);
+            formData.append('seriesName', seriesName);
+            formData.append('totalSeasons', String(totalSeasons));
+
+            const response = await apiFetch('/create_topics_batch', { method: 'POST', body: formData });
+            if (!response.ok) throw new Error(await readError(response));
+            return await response.json();
+        } catch (error) {
+            addLog(`Error al crear los temas: ${error.message}`, "error");
+            throw error;
+        }
+    },
+
     async checkFileExists(filename, categoryId, topicId = null) {
         return false;
     },
@@ -379,9 +396,13 @@ const TelegramAPI = {
 
     // Suscripción en tiempo real vía Server-Sent Events (SSE) para el progreso de descargas
     createDownloadProgressSource(onUpdate, onError) {
+        return this._openProgressStream('/download_progress/stream', onUpdate, onError);
+    },
+
+    _openProgressStream(endpoint, onUpdate, onError) {
         if (typeof EventSource === 'undefined') return null;
         try {
-            const sseUrl = `${API_BASE_URL}/download_progress/stream?token=${encodeURIComponent(API_TOKEN)}`;
+            const sseUrl = `${API_BASE_URL}${endpoint}?token=${encodeURIComponent(API_TOKEN)}`;
             const es = new EventSource(sseUrl);
             es.onmessage = (event) => {
                 try {
@@ -416,6 +437,59 @@ const TelegramAPI = {
             const formData = new FormData();
             formData.append('mode', mode);
             const response = await apiFetch('/clear_downloads', { method: 'POST', body: formData });
+            return response.ok ? await response.json() : { ok: false };
+        } catch (e) {
+            return { ok: false };
+        }
+    },
+
+    // Lista de vídeos disponibles en un canal/tema origen para copiar (incluye msgIds y tamaños)
+    async getCopySourceVideos(chatId, topicId = null) {
+        const params = new URLSearchParams({ chatId: String(chatId) });
+        if (topicId !== null && topicId !== undefined && String(topicId).trim() !== '' && String(topicId) !== 'null') {
+            params.append('topicId', String(topicId));
+        }
+        const response = await apiFetch(`/copy_source_videos?${params.toString()}`);
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async startCopy(items) {
+        const formData = new FormData();
+        formData.append('itemsJson', JSON.stringify(items));
+        const response = await apiFetch('/copy', { method: 'POST', body: formData });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async getCopyProgress() {
+        try {
+            const response = await apiFetch('/copy_progress');
+            if (!response.ok) return null;
+            return await response.json();
+        } catch (e) {
+            return null;
+        }
+    },
+
+    createCopyProgressSource(onUpdate, onError) {
+        return this._openProgressStream('/copy_progress/stream', onUpdate, onError);
+    },
+
+    async cancelCopy() {
+        try {
+            const response = await apiFetch('/cancel_copy', { method: 'POST' });
+            return response.ok ? await response.json() : { ok: false };
+        } catch (e) {
+            return { ok: false };
+        }
+    },
+
+    async clearCopies(mode = 'completed') {
+        try {
+            const formData = new FormData();
+            formData.append('mode', mode);
+            const response = await apiFetch('/clear_copies', { method: 'POST', body: formData });
             return response.ok ? await response.json() : { ok: false };
         } catch (e) {
             return { ok: false };

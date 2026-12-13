@@ -5,6 +5,49 @@
 
 const API_BASE_URL = '/api';
 const uploadAbortControllers = new Map();
+// Catálogo (grupos/temas/vídeos) ya cargado por la UI; lo usa checkFileExists
+// porque el backend no expone un endpoint de existencia de archivo.
+let catalogCache = [];
+
+function normalizeCatalogName(name) {
+    return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function catalogVideoName(entry) {
+    if (typeof entry === 'string') return entry;
+    if (entry && typeof entry === 'object') return entry.name || entry.nombre || entry.filename || entry.title || '';
+    return '';
+}
+
+// Comprobación local real contra el catálogo/sidebar: mismo canal, mismo tema
+// (si se indica) y mismo nombre transformado. Un nombre sin sufijo de parte
+// también casa con sus partes .001/.002…; un nombre de parte exige esa parte exacta.
+function fileExistsInCatalog(filename, categoryId, topicId = null, catalog = null) {
+    const target = normalizeCatalogName(filename);
+    if (!target || categoryId === null || categoryId === undefined || String(categoryId) === '') return false;
+    const groups = Array.isArray(catalog) ? catalog : catalogCache;
+    const grupo = groups.find(g => g && String(g.id) === String(categoryId));
+    if (!grupo) return false;
+    let videos = [];
+    const hasTopic = topicId !== null && topicId !== undefined && String(topicId).trim() !== '' && String(topicId) !== 'null';
+    if (hasTopic) {
+        const tema = (grupo.temas || []).find(t => String(t.id) === String(topicId));
+        if (!tema) return false;
+        videos = tema.videos || [];
+    } else if (grupo.tieneTemas && Array.isArray(grupo.temas) && grupo.temas.length > 0) {
+        videos = grupo.temas.flatMap(t => t.videos || []);
+        if (Array.isArray(grupo.videos)) videos = videos.concat(grupo.videos);
+    } else {
+        videos = grupo.videos || [];
+    }
+    const targetIsPart = /\.\d{3,4}$/.test(target);
+    return videos.some(entry => {
+        const name = normalizeCatalogName(catalogVideoName(entry));
+        if (!name) return false;
+        if (name === target) return true;
+        return !targetIsPart && name.replace(/\.\d{3,4}$/, '') === target;
+    });
+}
 
 class ApiError extends Error {
     constructor(message, status = 0) {
@@ -201,8 +244,19 @@ const TelegramAPI = {
         }
     },
 
-    async checkFileExists(filename, categoryId, topicId = null) {
-        return false;
+    // Registra el catálogo cargado (sidebar) para la comprobación de duplicados
+    setCatalog(groups) {
+        catalogCache = Array.isArray(groups) ? groups : [];
+    },
+
+    fileExistsInCatalog(filename, categoryId, topicId = null, catalog = null) {
+        return fileExistsInCatalog(filename, categoryId, topicId, catalog);
+    },
+
+    // No hay endpoint backend de existencia: se comprueba contra el catálogo
+    // ya descargado (mismo destino + mismo nombre), nunca se asume que no existe.
+    async checkFileExists(filename, categoryId, topicId = null, catalog = null) {
+        return fileExistsInCatalog(filename, categoryId, topicId, catalog);
     },
 
     // Abre el selector nativo de archivos del equipo (lo abre el backend) y devuelve [{id, name, size}]
@@ -361,7 +415,13 @@ const TelegramAPI = {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(orderData)
             });
-            return res.ok;
+            if (!res.ok) return false;
+            try {
+                const data = await res.json();
+                return !data || data.ok !== false;
+            } catch (_) {
+                return true;
+            }
         } catch (_) {
             return false;
         }
@@ -371,7 +431,13 @@ const TelegramAPI = {
     async resetSidebarOrder() {
         try {
             const res = await apiFetch('/sidebar/order/reset', { method: 'POST' });
-            return res.ok;
+            if (!res.ok) return false;
+            try {
+                const data = await res.json();
+                return !data || data.ok !== false;
+            } catch (_) {
+                return true;
+            }
         } catch (_) {
             return false;
         }

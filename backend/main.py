@@ -80,8 +80,16 @@ except ImportError:
 
 try:
     from backend.audit import audit_local_folder, AuditCancelledError
+    from backend.persistence import (
+        load_json, save_json, update_json, validate_cache_schema,
+        validate_channels_schema, validate_config_schema, validate_sidebar_schema,
+    )
 except ImportError:
     from audit import audit_local_folder, AuditCancelledError
+    from persistence import (
+        load_json, save_json, update_json, validate_cache_schema,
+        validate_channels_schema, validate_config_schema, validate_sidebar_schema,
+    )
 
 def _load_env():
     base = Path(__file__).resolve().parent
@@ -112,11 +120,13 @@ API_HASH = os.getenv("TG_API_HASH", "")
 BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "")
 SESSION_NAME = "nigroserver_session"
 
-# Canales de Telegram por defecto (se migran a channels.json)
-DEFAULT_CHANNELS = [
-    -1004433458655,
-    -1003975241498
-]
+# Sin canales por defecto del autor: una instalación nueva empieza vacía
+# (solo se migran canales ya presentes en la caché local, si los hay).
+DEFAULT_CHANNELS = []
+MAX_SELECTED_FILES = 500
+MAX_QUEUE_ITEMS = 200
+MAX_CONCURRENT_UPLOADS = 3
+MIN_FREE_BYTES = 64 * 1024 * 1024
 
 # Servidor: solo accesible desde este equipo
 HOST = "127.0.0.1"
@@ -137,8 +147,8 @@ SCAN_VERSION = 5            # súbelo para forzar un reescaneo completo de mensa
 
 # Rutas (por defecto junto a este archivo; el frontend está en la carpeta superior)
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.getenv("NIGRO_DATA_DIR", BASE_DIR))
-FRONTEND_DIR = Path(os.getenv("NIGRO_FRONTEND_DIR", BASE_DIR.parent))
+DATA_DIR = Path(os.getenv("TELEVAULT_DATA_DIR") or os.getenv("NIGRO_DATA_DIR", BASE_DIR))
+FRONTEND_DIR = Path(os.getenv("TELEVAULT_FRONTEND_DIR") or os.getenv("NIGRO_FRONTEND_DIR", BASE_DIR.parent))
 LOG_DIR = DATA_DIR / "logs"
 CACHE_FILE = DATA_DIR / "topics_cache.json"
 CHANNELS_FILE = DATA_DIR / "channels.json"
@@ -345,6 +355,40 @@ _uvicorn_server = None   # servidor uvicorn en ejecución (para reinicio ordenad
 _update_install_lock = asyncio.Lock()
 
 selected_files = {}      # fileId -> {"path", "name", "size"}  (elegidos con el selector nativo)
+reserved_file_ids = set()  # fileIds con subida en curso (reserva atómica, Fase 5)
+upload_semaphore = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
+background_tasks = set()   # registro central de tareas (cierre ordenado)
+
+
+def spawn_task(coro, name=None):
+    task = asyncio.create_task(coro, name=name)
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
+    return task
+
+
+def ensure_free_space(directory, needed_bytes):
+    try:
+        free = shutil.disk_usage(str(directory)).free
+    except Exception:
+        return
+    if needed_bytes and free < needed_bytes + MIN_FREE_BYTES:
+        raise RuntimeError(
+            f"Espacio insuficiente en {directory}: libres {free // (1024*1024)} MB, "
+            f"necesarios {(needed_bytes + MIN_FREE_BYTES) // (1024*1024)} MB")
+
+
+async def await_thread_cancellable(func, *args, **kwargs):
+    inner = asyncio.ensure_future(asyncio.to_thread(func, *args, **kwargs))
+    try:
+        return await asyncio.shield(inner)
+    except asyncio.CancelledError:
+        try:
+            await inner
+        except Exception:
+            pass
+        raise
+
 split_manifests = {}     # group_key -> list[PartMeta] del archivo fragmentado
 progress = {}            # clave de subida -> {"percent", "status", "ts"}
 active_uploads = {}      # clave de subida -> asyncio.Task
@@ -507,8 +551,8 @@ async def lifespan(app: FastAPI):
                 except Exception as e:
                     log.warning("[CLOUD CACHE] No se pudo restaurar en inicio: %s", public_error(e))
             # Escaneo inicial y backfill de tamaños en segundo plano
-            refresh_task = asyncio.create_task(refresh_all(False))
-            asyncio.create_task(backfill_missing_video_sizes())
+            refresh_task = spawn_task(refresh_all(False))
+            spawn_task(backfill_missing_video_sizes())
         except Exception as e:
             log.error("No se pudo conectar a Telegram con el token actual: %s", public_error(e))
             client = None
@@ -522,14 +566,13 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    for task in list(active_uploads.values()):
+    audit_state["cancelled"] = True
+    current = asyncio.current_task()
+    all_tasks = [t for t in list(background_tasks) if t is not current and not t.done()]
+    for task in all_tasks:
         task.cancel()
-    if active_download_task and not active_download_task.done():
-        active_download_task.cancel()
-    if refresh_task and not refresh_task.done():
-        refresh_task.cancel()
-    all_tasks = [t for t in (refresh_task, active_download_task, *active_uploads.values()) if t]
-    await asyncio.gather(*all_tasks, return_exceptions=True)
+    if all_tasks:
+        await asyncio.gather(*all_tasks, return_exceptions=True)
     purge_temp_dir()
     purge_download_temps()
     if client and client.is_connected():
@@ -624,22 +667,17 @@ app.add_middleware(SecurityMiddleware)
 #   "topics": {id_tema: nombre}      "videos": {id_mensaje: [id_tema, nombre]}
 # ---------------------------------------------------------------------------
 def load_cache() -> dict:
-    try:
-        with open(CACHE_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    return load_json(CACHE_FILE, dict, validate_cache_schema)
 
 
 def save_cache(cache: dict) -> None:
-    write_private_json(CACHE_FILE, cache)
+    save_json(CACHE_FILE, cache, validate_cache_schema)
 
 
 def update_cache_entry(chat_key: str, mutate) -> None:
-    """Lee-modifica-guarda sin ningún await de por medio (atómico para el event loop)."""
-    cache = load_cache()
-    mutate(cache.setdefault(str(chat_key), {}))
-    save_cache(cache)
+    update_json(CACHE_FILE, dict,
+                lambda cache: mutate(cache.setdefault(str(chat_key), {})),
+                validate_cache_schema)
 
 
 def cache_add_topic(chat_id, topic_id, name: str) -> None:
@@ -679,13 +717,12 @@ def load_app_config() -> dict:
     config = {}
     if CONFIG_FILE.is_file():
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                stored = json.load(f)
+            stored = load_json(CONFIG_FILE, dict, validate_config_schema)
             config = unprotect_config(stored, DATA_DIR)
             if config_has_plaintext_secrets(stored):
                 # Migración transparente: reescribir ya cifrado
                 try:
-                    write_private_json(CONFIG_FILE, protect_config(config, DATA_DIR))
+                    save_json(CONFIG_FILE, protect_config(config, DATA_DIR), validate_config_schema)
                     log.info("Secretos de config.json migrados a formato cifrado")
                 except Exception as e:
                     log.warning("No se pudo migrar config.json a cifrado: %s",
@@ -708,7 +745,7 @@ def load_app_config() -> dict:
 
 def save_app_config(cfg: dict) -> None:
     _remember_secrets(cfg.get("bot_token"), cfg.get("api_hash"))
-    write_private_json(CONFIG_FILE, protect_config(cfg, DATA_DIR))
+    save_json(CONFIG_FILE, protect_config(cfg, DATA_DIR), validate_config_schema)
 
 
 # ---------------------------------------------------------------------------
@@ -720,14 +757,15 @@ def init_channels_file():
         return
     cache = load_cache()
     channels = []
-    for cid in DEFAULT_CHANNELS:
-        entry = cache.get(str(cid), {})
-        title = entry.get("title") or ("NigroServer - Series" if cid == -1004433458655 else "NigroServer - Peliculas")
-        forum = entry.get("forum", False) if "forum" in entry else (cid == -1004433458655)
+    for cid_str, entry in cache.items():
+        try:
+            cid = int(cid_str)
+        except (TypeError, ValueError):
+            continue
         channels.append({
             "id": cid,
-            "title": title,
-            "forum": bool(forum),
+            "title": entry.get("title") or f"Canal {cid}",
+            "forum": bool(entry.get("forum", False)),
             "visible": True,
             "added_at": int(time.time())
         })
@@ -743,8 +781,8 @@ def load_sidebar_order() -> dict:
     if not SIDEBAR_ORDER_FILE.is_file():
         return {"channels": [], "topics": {}, "video_sort": {}, "direct_videos": {}}
     try:
-        with open(SIDEBAR_ORDER_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = load_json(SIDEBAR_ORDER_FILE, dict, validate_sidebar_schema)
+        if True:
             return {
                 "channels": [str(c) for c in data.get("channels", [])],
                 "topics": {str(k): [str(t) for t in v] for k, v in data.get("topics", {}).items()},
@@ -758,7 +796,6 @@ def load_sidebar_order() -> dict:
 
 def save_sidebar_order(order_data: dict) -> None:
     """Guarda de forma atómica el orden manual de canales y temas en sidebar_order.json."""
-    tmp = SIDEBAR_ORDER_FILE.with_suffix(".tmp")
     payload = {
         "version": 1,
         "channels": [str(c) for c in order_data.get("channels", [])],
@@ -767,9 +804,7 @@ def save_sidebar_order(order_data: dict) -> None:
         "direct_videos": {str(k): [str(x) for x in v] for k, v in order_data.get("direct_videos", {}).items()},
         "updated_at": int(time.time())
     }
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, SIDEBAR_ORDER_FILE)
+    save_json(SIDEBAR_ORDER_FILE, payload, validate_sidebar_schema)
 
 
 def clear_sidebar_order() -> None:
@@ -786,9 +821,10 @@ def load_channels() -> list:
     if not CHANNELS_FILE.is_file():
         init_channels_file()
     try:
-        with open(CHANNELS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            channels = data.get("channels", [])
+        data = load_json(CHANNELS_FILE, {"version": 1, "channels": []},
+                         validate_channels_schema)
+        if True:
+            channels = data.get("channels", []) if isinstance(data, dict) else data
             order_cfg = load_sidebar_order()
             custom_order = order_cfg.get("channels", [])
             if custom_order:
@@ -807,10 +843,8 @@ def load_channels() -> list:
 def save_channels(channels: list) -> None:
     """Guarda de forma atómica la lista de canales en channels.json (ordenada alfabéticamente)."""
     sorted_channels = sorted(channels, key=lambda c: natural_sort_key(c.get("title", "")))
-    tmp = CHANNELS_FILE.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "channels": sorted_channels}, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CHANNELS_FILE)
+    save_json(CHANNELS_FILE, {"version": 1, "channels": sorted_channels},
+              validate_channels_schema)
 
 
 # ---------------------------------------------------------------------------
@@ -1035,7 +1069,7 @@ def register_bot_events(cl: TelegramClient):
                     save_app_config(cfg)
                     log.info("[PAIRING] Chat privado vinculado mediante código de emparejamiento (ID=%s)", sender_id)
                     await event.reply("✅ Chat vinculado como propietario de TeleVault. Ya puedes usar /backup, /restore y /status.")
-                    asyncio.create_task(push_cloud_cache_backup(manual=True))
+                    spawn_task(push_cloud_cache_backup(manual=True))
                 elif ok:  # ya era el propietario
                     save_app_config(cfg)
                     await event.reply("Este chat ya es el propietario vinculado de TeleVault.")
@@ -1251,7 +1285,7 @@ async def resolve_channel_input(raw_input: str):
         for candidate in candidates:
             # 1. Intentar con Bot API getChat (100% fiable para canales donde el bot es miembro)
             try:
-                chat_info = bot_api_get_chat(candidate)
+                chat_info = await asyncio.to_thread(bot_api_get_chat, candidate)
                 cid = int(chat_info["id"])
                 title = chat_info.get("title", str(cid))
                 forum = bool(chat_info.get("is_forum", False))
@@ -1278,13 +1312,13 @@ async def resolve_channel_input(raw_input: str):
 
     # 3. Comprobar si coincide con el título o ID de algún canal detectado recientemente
     try:
-        detected = bot_api_detect_chats()
+        detected = await asyncio.to_thread(bot_api_detect_chats)
         clean_target = raw_input.strip().lower()
         for d in detected:
             if clean_target == d["title"].strip().lower() or clean_target == str(d["id"]):
                 cid = int(d["id"])
                 try:
-                    live_info = bot_api_get_chat(cid)
+                    live_info = await asyncio.to_thread(bot_api_get_chat, cid)
                     title = live_info.get("title") or d["title"]
                     forum = bool(live_info.get("is_forum", d.get("forum", False)))
                     return cid, title, forum
@@ -1297,7 +1331,7 @@ async def resolve_channel_input(raw_input: str):
         if raw_input.strip().lower() == c.get("title", "").strip().lower():
             cid = int(c["id"])
             try:
-                live_info = bot_api_get_chat(cid)
+                live_info = await asyncio.to_thread(bot_api_get_chat, cid)
                 title = live_info.get("title") or c.get("title", str(cid))
                 forum = bool(live_info.get("is_forum", c.get("forum", False)))
                 return cid, title, forum
@@ -1339,7 +1373,7 @@ async def check_bot_admin_status(entity_or_id):
     try:
         int_id = int(entity_or_id) if str(entity_or_id).replace("-", "").isdigit() else None
         if int_id:
-            return bot_api_check_admin(int_id)
+            return await asyncio.to_thread(bot_api_check_admin, int_id)
     except Exception:
         pass
 
@@ -1648,13 +1682,20 @@ def assemble_group(identifier, title, forum, topics, videos) -> dict:
                 integrity[base] = "verified" if (has_meta and prev != "unverified") else "unverified"
         filtered_topics = [
             (tid, tname) for tid, tname in topics.items()
-            if str(tid) != "1" and tname.strip().lower() != "general"
+            if str(tid) != "1" or by_topic.get(tid) or by_topic.get(1)
         ]
-
-        # Temas ordenados siempre de forma natural (alfabéticamente)
-        sorted_topics_tuples = sorted(filtered_topics, key=lambda kv: natural_sort_key(kv[1]))
-        if video_sort_dir == "desc":
-            sorted_topics_tuples.reverse()
+        if by_topic.get(1) and not any(str(tid) == "1" for tid, _ in filtered_topics):
+            filtered_topics.append((1, "General"))
+        if custom_topics:
+            order_map = {str(tid): idx for idx, tid in enumerate(custom_topics)}
+            sorted_topics_tuples = sorted(
+                filtered_topics,
+                key=lambda kv: (order_map.get(str(kv[0]), len(order_map)),
+                                natural_sort_key(kv[1])))
+        else:
+            sorted_topics_tuples = sorted(filtered_topics, key=lambda kv: natural_sort_key(kv[1]))
+            if video_sort_dir == "desc":
+                sorted_topics_tuples.reverse()
 
         topics_list = [
             {
@@ -1711,7 +1752,7 @@ async def group_from_cache(identifier):
 
     if title is None or forum is None:
         try:
-            live_info = bot_api_get_chat(int(identifier))
+            live_info = await asyncio.to_thread(bot_api_get_chat, int(identifier))
             title = live_info.get("title", key)
             forum = bool(live_info.get("is_forum", False))
         except Exception:
@@ -1807,7 +1848,7 @@ async def refresh_all(rescan: bool = False) -> list:
     # Si tenemos vinculado el chat del usuario, respaldar en Telegram Cloud silenciosamente
     cfg = load_app_config()
     if cfg.get("owner_chat_id"):
-        asyncio.create_task(push_cloud_cache_backup(manual=False))
+        spawn_task(push_cloud_cache_backup(manual=False))
     filtered = [g for g in results if g and g.get("nombre", "").strip().lower() != "general"]
     return filtered
 
@@ -1819,7 +1860,7 @@ async def run_refresh(rescan: bool = False) -> list:
         async with refresh_guard:
             running = refresh_task is not None and not refresh_task.done()
             if not running:
-                refresh_task = asyncio.create_task(refresh_all(rescan))
+                refresh_task = spawn_task(refresh_all(rescan))
                 task = refresh_task
                 break
             if not rescan:
@@ -1987,7 +2028,7 @@ async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, ori
             cache_add_video(chat_id, sent.id, topic_id, name, size, meta=meta)
             cfg = load_app_config()
             if cfg.get("owner_chat_id"):
-                asyncio.create_task(push_cloud_cache_backup(manual=False))
+                spawn_task(push_cloud_cache_backup(manual=False))
         except Exception as e:
             log.warning("No se pudo registrar el vídeo en la caché: %s", public_error(e))
         if file_id:
@@ -2013,7 +2054,14 @@ async def start_and_wait(key, path, size, name, chat_id, topic_id, file_id=None,
         raise HTTPException(409, "Este archivo ya se está subiendo")
     purge_progress()
     purge_temp_dir(max_age_seconds=600)
-    task = asyncio.create_task(run_upload(key, path, size, name, chat_id, topic_id, file_id, original_name=original_name, meta=meta))
+    async with upload_semaphore:
+        return await _start_and_wait_inner(key, path, size, name, chat_id,
+                                           topic_id, file_id, original_name, meta)
+
+
+async def _start_and_wait_inner(key, path, size, name, chat_id, topic_id,
+                                file_id=None, original_name=None, meta=None):
+    task = spawn_task(run_upload(key, path, size, name, chat_id, topic_id, file_id, original_name=original_name, meta=meta))
     active_uploads[key] = task
     try:
         await asyncio.wait({task})              # si el navegador se desconecta, la subida continúa
@@ -2328,7 +2376,7 @@ async def install_update_endpoint(request: Request):
     managed = os.environ.get("TELEVAULT_MANAGED_BY_BAT") == "1"
     result["restarting"] = bool(managed and _uvicorn_server is not None)
     if result["restarting"]:
-        asyncio.create_task(_graceful_restart_after_update())
+        spawn_task(_graceful_restart_after_update())
     else:
         result["message"] = (result.get("message", "") +
                              " Cierra y vuelve a abrir TeleVault para usar la nueva versión.")
@@ -2405,7 +2453,7 @@ async def set_bot_config(
     cfg["api_hash"] = final_api_hash
     save_app_config(cfg)
 
-    refresh_task = asyncio.create_task(refresh_all(False))
+    refresh_task = spawn_task(refresh_all(False))
     log.info("Bot configurado con éxito: @%s", bot_username)
     return {
         "ok": True,
@@ -2443,7 +2491,11 @@ async def select_files():
     def _nat_sort_key(path_str: str):
         return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", os.path.basename(path_str))]
 
-    paths = sorted(paths, key=_nat_sort_key)
+    paths = sorted(dict.fromkeys(paths), key=_nat_sort_key)
+    if len(paths) > MAX_SELECTED_FILES:
+        raise HTTPException(413, f"Demasiados archivos seleccionados (máx. {MAX_SELECTED_FILES})")
+    if len(selected_files) > MAX_SELECTED_FILES * 2:
+        selected_files.clear()
     files = []
     for p in paths:
         if not os.path.isfile(p):
@@ -2511,7 +2563,7 @@ async def get_channels_api(refresh: bool = False):
         for ch in channels:
             try:
                 cid = int(ch["id"])
-                live_info = bot_api_get_chat(cid)
+                live_info = await asyncio.to_thread(bot_api_get_chat, cid)
                 new_title = live_info.get("title")
                 if new_title and new_title != ch.get("title"):
                     ch["title"] = new_title
@@ -2597,7 +2649,7 @@ async def get_known_channels_api():
 
     # También incluir canales detectados recientemente vía Bot API si aún no estaban en lista
     try:
-        detected = bot_api_detect_chats()
+        detected = await asyncio.to_thread(bot_api_detect_chats)
         for d in detected:
             cid = int(d["id"])
             if cid not in seen_ids:
@@ -2619,7 +2671,7 @@ async def get_known_channels_api():
 @app.post("/api/channels/detect")
 async def detect_channels_api():
     """Detecta canales donde el bot ha recibido mensajes o fue añadido recientemente."""
-    detected = bot_api_detect_chats()
+    detected = await asyncio.to_thread(bot_api_detect_chats)
     channels_cfg = set()
     for c in load_channels():
         try:
@@ -2680,7 +2732,7 @@ async def add_channel_api(channelInput: str = Form(...)):
             if not c.get("visible", True):
                 c["visible"] = True
                 save_channels(channels)
-                scan_task = asyncio.create_task(_scan_added_channel(cid))
+                scan_task = spawn_task(_scan_added_channel(cid))
                 try:
                     await asyncio.wait_for(asyncio.shield(scan_task), timeout=15.0)
                 except asyncio.TimeoutError:
@@ -2701,7 +2753,7 @@ async def add_channel_api(channelInput: str = Form(...)):
     if order_cfg.get("channels"):
         order_cfg["channels"] = [str(c["id"]) for c in sorted(channels, key=lambda x: natural_sort_key(x.get("title", "")))]
         save_sidebar_order(order_cfg)
-    scan_task = asyncio.create_task(_scan_added_channel(cid))
+    scan_task = spawn_task(_scan_added_channel(cid))
     try:
         await asyncio.wait_for(asyncio.shield(scan_task), timeout=15.0)
     except asyncio.TimeoutError:
@@ -2830,7 +2882,7 @@ async def cloud_cache_restore_api(confirm: Optional[str] = Form(None)):
     res = await restore_cloud_cache_backup(manual=True, confirmed=True)
     if not res.get("ok"):
         raise HTTPException(400, res.get("error", res.get("message", "Error al restaurar copia")))
-    asyncio.create_task(run_refresh(rescan=False))
+    spawn_task(run_refresh(rescan=False))
     return res
 
 
@@ -2856,7 +2908,7 @@ async def rotate_api_token_api():
 @app.post("/api/channels/rescan")
 async def rescan_channels_api():
     """Fuerza un reescaneo profundo y completo de todos los canales de Telegram."""
-    asyncio.create_task(run_refresh(rescan=True))
+    spawn_task(run_refresh(rescan=True))
     return {"ok": True, "message": "Reescaneo profundo iniciado"}
 
 
@@ -3063,6 +3115,19 @@ async def upload_selected(
         update_progress(key, percent=0, status="Cancelado")
         raise HTTPException(409, "Cancelado")
 
+    if fileId in reserved_file_ids:
+        raise HTTPException(409, "Este archivo ya se está subiendo")
+    reserved_file_ids.add(fileId)
+    try:
+        return await _upload_selected_reserved(
+            fileId, transformedName, originalName, chatId, topicId, info)
+    finally:
+        reserved_file_ids.discard(fileId)
+
+
+async def _upload_selected_reserved(fileId, transformedName, originalName,
+                                    chatId, topicId, info):
+    key = validate_key(fileId)
     chat, topic = validate_target(chatId, topicId)
     name = sanitize_name(transformedName)
     orig_name = (info.get("name") if info else None) or originalName
@@ -3090,7 +3155,8 @@ async def upload_selected(
                 "ts": time.time()
             }
             try:
-                await asyncio.to_thread(
+                ensure_free_space(TEMP_DIR, length_bytes)
+                await await_thread_cancellable(
                     extract_binary_part,
                     info["path"],
                     str(temp_part_file),
@@ -3401,8 +3467,25 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
                         total_parts_sz = sum(p[2] if len(p) > 2 and p[2] > 0 else (msg_sz if p[0] == mid else 0) for p in parts)
                         curr_queue_item["size"] = total_parts_sz or msg_sz
 
-                    temp_part = dest_dir / f".tmp_part_{p_idx}_{uuid.uuid4().hex[:8]}.part"
+                    parts_dir = dest_dir / ".televault-parts"
+                    parts_dir.mkdir(parents=True, exist_ok=True)
+                    temp_part = parts_dir / f"{item_chat_id}_{mid}.part"
                     downloaded_temp_files.append(temp_part)
+                    expected_size = (part_metas[p_idx - 1].size if part_metas
+                                     else (part_info[2] if len(part_info) > 2 else 0))
+                    if temp_part.is_file() and expected_size and temp_part.stat().st_size == expected_size:
+                        if part_metas:
+                            try:
+                                await asyncio.to_thread(verify_part_file, str(temp_part), part_metas[p_idx - 1])
+                            except Exception:
+                                temp_part.unlink(missing_ok=True)
+                            else:
+                                add_download_log(f"Parte {p_idx}/{num_parts} ya descargada y verificada, se reutiliza", "success")
+                                continue
+                        else:
+                            add_download_log(f"Parte {p_idx}/{num_parts} ya descargada (sin verificar), se reutiliza", "warning")
+                            continue
+                    ensure_free_space(dest_dir, expected_size or msg_sz or 0)
 
                     download_tracker = SpeedTracker()
                     last_logged = [-10]
@@ -3476,12 +3559,15 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
                             if _safe_unlink(pth) and pth in downloaded_temp_files:
                                 downloaded_temp_files.remove(pth)
                     else:
-                        with open(merged_tmp, "wb") as f_out:
-                            for pth in part_files:
-                                with open(pth, "rb") as f_in:
-                                    shutil.copyfileobj(f_in, f_out, length=16*1024*1024)
-                                if _safe_unlink(pth) and pth in downloaded_temp_files:
-                                    downloaded_temp_files.remove(pth)
+                        def _join_unverified():
+                            with open(merged_tmp, "wb") as f_out:
+                                for pth in part_files:
+                                    with open(pth, "rb") as f_in:
+                                        shutil.copyfileobj(f_in, f_out, length=16*1024*1024)
+                        await asyncio.to_thread(_join_unverified)
+                        for pth in part_files:
+                            if _safe_unlink(pth) and pth in downloaded_temp_files:
+                                downloaded_temp_files.remove(pth)
                     assembly_file = merged_tmp
                 else:
                     assembly_file = downloaded_temp_files[0]
@@ -3501,6 +3587,10 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
 
                 assembly_file.replace(final_dest_path)
                 downloaded_temp_files.clear()
+                try:
+                    (dest_dir / ".televault-parts").rmdir()
+                except Exception:
+                    pass
 
                 if curr_queue_item:
                     curr_queue_item["name"] = final_name
@@ -3513,11 +3603,8 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
 
             except (asyncio.CancelledError, Exception) as e:
                 for p in list(downloaded_temp_files):
-                    if isinstance(p, Path) and p.is_file():
-                        if _safe_unlink(p):
-                            log.info("Archivo temporal de descarga eliminado tras error o cancelación: %s", p.name)
-                        else:
-                            log.warning("No se pudo eliminar el temporal de descarga (se reintentará al reiniciar): %s", p.name)
+                    if isinstance(p, Path) and p.is_file() and ".tmp_merged_" in p.name:
+                        _safe_unlink(p)
                 downloaded_temp_files.clear()
                 if isinstance(e, asyncio.CancelledError):
                     raise
@@ -3714,7 +3801,7 @@ async def audit_start(request: Request):
         finally:
             audit_state["active"] = False
 
-    active_audit_task = asyncio.create_task(_run_audit_bg())
+    active_audit_task = spawn_task(_run_audit_bg())
     return {"ok": True}
 
 
@@ -3785,6 +3872,8 @@ async def audit_prepare_queue(request: Request):
         raise HTTPException(400, "JSON inválido")
 
     items = body.get("items", [])
+    if len(items) > MAX_QUEUE_ITEMS:
+        raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
     if not items:
         return {"ok": True, "queue_items": []}
 
@@ -3981,6 +4070,8 @@ async def start_download(
         except Exception:
             raise HTTPException(400, "Formato JSON de items inválido")
 
+        if not isinstance(raw_items, list) or len(raw_items) > MAX_QUEUE_ITEMS:
+            raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
         for it in raw_items:
             c_id = validate_chat(it["chatId"])
             if default_chat is None:
@@ -4022,6 +4113,7 @@ async def start_download(
                     "parts": parts,
                     "size": int(it.get("size") or 0) or item_total_size,
                     "chat_id": c_id,
+                    "topic_id": t_id,
                     "dest_dir": it_dest_path
                 })
 
@@ -4065,6 +4157,7 @@ async def start_download(
             "parts": parts,
             "size": item_total_size,
             "chat_id": chat,
+            "topic_id": topic,
             "dest_dir": folder_path
         }]
 
@@ -4100,6 +4193,7 @@ async def start_download(
                 "parts": parts,
                 "size": logical_sizes.get(base, 0),
                 "chat_id": chat,
+                "topic_id": topic,
                 "dest_dir": folder_path
             })
 
@@ -4114,6 +4208,7 @@ async def start_download(
             "name": item["final_name"],
             "original_name": item.get("original_name") or item["final_name"],
             "chatId": item.get("chat_id", default_chat),
+            "topicId": item.get("topic_id"),
             "parts": len(item["parts"]),
             "size": item.get("size", 0),
             "current_part": 0,
@@ -4135,7 +4230,7 @@ async def start_download(
     download_state["dest_dir"] = str(queue_items[0]["dest"]) if queue_items else ""
     download_state["queue"] = queue_items
 
-    active_download_task = asyncio.create_task(run_download_task(default_chat or 0, items_to_download, folder_path))
+    active_download_task = spawn_task(run_download_task(default_chat or 0, items_to_download, folder_path))
     return {"ok": True, "total_items": len(items_to_download)}
 
 
@@ -4431,7 +4526,7 @@ async def run_copy_task(items_to_copy: list):
         if copied_any:
             cfg = load_app_config()
             if cfg.get("owner_chat_id"):
-                asyncio.create_task(push_cloud_cache_backup(manual=False))
+                spawn_task(push_cloud_cache_backup(manual=False))
 
         total_elapsed = max(time.monotonic() - started_total, 0.001)
         has_errors = any(it.get("status") == "Error" for it in copy_state.get("queue", []))
@@ -4479,6 +4574,8 @@ async def start_copy(itemsJson: str = Form(...)):
 
     if not isinstance(raw_items, list) or not raw_items:
         raise HTTPException(400, "Debes seleccionar al menos un vídeo para copiar")
+    if len(raw_items) > MAX_QUEUE_ITEMS:
+        raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
 
     items_to_copy = []
     cached_by_chat = {}
@@ -4569,7 +4666,7 @@ async def start_copy(itemsJson: str = Form(...)):
     copy_state["active"] = True
     copy_state["queue"] = queue_items
 
-    active_copy_task = asyncio.create_task(run_copy_task(items_to_copy))
+    active_copy_task = spawn_task(run_copy_task(items_to_copy))
     return {"ok": True, "total_items": len(items_to_copy)}
 
 

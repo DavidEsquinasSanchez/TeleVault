@@ -25,8 +25,8 @@ gitGraph
 * **`main` (Rama Principal / Producción):**
   * Es la rama que descargan y clonan los colaboradores.
   * **Regla de oro:** Siempre debe ser estable y funcionar al 100%. Nunca se debe programar directamente sobre `main` cuando se desarrollen cambios complejos o que puedan romper la aplicación.
-* **Ramas temporales (`feature/...`, `fix/...`, `ui/...`):**
-  * Ramas aisladas creadas para trabajar en una tarea concreta.
+* **Ramas temporales (`feature/...`, `fix/...`, `ui/...`, `security/...`, `integrity/...`, `reliability/...`):**
+  * Ramas aisladas creadas para trabajar en una tarea concreta. Las fases del plan de corrección P0/P1 usan el patrón `<área>/fase-<n>-v<X.Y.Z>` (p. ej. `reliability/fase-5-v3.9.0`).
   * Una vez la tarea está probada y finalizada, se fusiona (*merge*) en `main` y la rama temporal se elimina.
 
 ---
@@ -71,11 +71,13 @@ git commit -m "feat: implementar selector nativo de carpetas"
 ```
 
 ### Paso 4: Probar la aplicación localmente
-Verifica que la aplicación arranca y que la funcionalidad implementada trabaja como se espera sin generar errores de consola ni de backend:
+Verifica que la aplicación arranca y que la funcionalidad implementada trabaja como se espera sin generar errores de consola ni de backend. La suite de tests no necesita Telegram ni red, y es la misma que ejecuta CI (Windows/Linux × Python 3.10–3.13) en cada push a `main` y en cada PR:
 ```bash
-python -m py_compile backend/main.py
-node -c js/app.js
+python -m unittest discover -s tests -v
+python -m compileall -q backend tools tests
+node --check js/app.js   # y el resto de js/*.js
 ```
+Detalles en [`docs/DESARROLLO.md`](docs/DESARROLLO.md). No mergees con CI en rojo ni con tests saltados sin explicar.
 
 ### Paso 5: Fusionar los cambios a `main`
 Cuando todo esté listo y probado:
@@ -108,12 +110,22 @@ Un historial claro permite identificar en segundos qué introdujo cada cambio. U
 | `refactor:` | Limpieza o reestructuración de código sin alterar su función | `refactor: modularizar funciones de red en telegram.js` |
 | `perf:` | Mejoras de rendimiento o velocidad | `perf: lectura en bloques de 16 MiB para streaming binario` |
 | `chore:` | Tareas de mantenimiento o configuración (ej: `.gitignore`) | `chore: ignorar logs y carpetas temporales` |
+| `security:` | Correcciones de seguridad | `security: emparejamiento del propietario con /pair` |
+| `test:` | Tests y su infraestructura | `test: cobertura de las CLI login/resolver` |
+| `build:` / `ci:` | Dependencias, lock y GitHub Actions | `build: fase 4 v3.8.1 - tests, CI y dependencias reproducibles` |
 
 ---
 
 ## 🏷️ 4. Versionado y Creación de Releases en GitHub
 
 Para que los colaboradores sepan qué versión exacta están probando y puedan descargarla fácilmente:
+
+### Paso 0: Subir la versión en el código
+Antes de etiquetar, actualiza a la vez (y en el mismo commit de la fase o de la release):
+
+* `VERSION` y `version` en `pyproject.toml` (el test `test_pyproject_requires_python_y_version` exige que coincidan).
+* `CHANGELOG.md` con la entrada de la versión.
+* `README.md` si cambia comportamiento, estructura o estado (p. ej. la clave pública de releases).
 
 ### Paso 1: Crear y subir una etiqueta (Git Tag)
 Sigue el formato SemVer (`vMAYOR.MENOR.PARCHE`):
@@ -130,19 +142,25 @@ git push origin v2.3.0
 ```
 
 ### Paso 2: Crear la Release en GitHub
-1. Abre tu repositorio en GitHub: `https://github.com/DavidEsquinasSanchez/UploadVideoTelegram`.
+1. Abre tu repositorio en GitHub: `https://github.com/DavidEsquinasSanchez/TeleVault`.
 2. En la barra lateral derecha, haz clic en **Releases** ➔ **Draft a new release**.
 3. Selecciona la etiqueta creada (`v2.3.0`).
 4. En el título de la release escribe: `TeleVault v2.3.0`.
-5. En la descripción incluye una lista breve de cambios:
-   ```markdown
-   ### 🚀 Novedades y Mejoras
-   - Reorganización de botones de subida a la izquierda.
-   - Nuevos botones «Limpiar Finalizados OK» y «Vaciar Tabla».
-   - Cancelación inmediata en tiempo real durante la preparación y subida de archivos.
-   - Eliminación de iconos redundantes de papelera en cabeceras de tabla.
-   ```
-6. Pulsa **Publish release**. GitHub empaquetará automáticamente un archivo `.zip` con el código limpio listo para que tus colaboradores lo descarguen con un clic.
+5. En la descripción incluye una lista breve de cambios (puedes reutilizar la entrada del `CHANGELOG.md`).
+6. Sube los **tres assets firmados** (ver Paso 3) y pulsa **Publish release**. El zip automático de código fuente de GitHub no es el que usa el actualizador.
+
+### Paso 3: Assets firmados (actualizador)
+Desde la v3.7.2 la instalación automática solo acepta releases firmadas con Ed25519. Cada release debe publicar:
+
+| Asset | Contenido |
+|---|---|
+| `TeleVault-vX.Y.Z.zip` | Código de la versión, con `VERSION` conteniendo `X.Y.Z` |
+| `manifest.json` | Versión, tag, nombre del zip, SHA-256 y tamaño |
+| `manifest.json.sig` | Firma Ed25519 del manifiesto |
+
+Se generan localmente con `tools/sign_release.py`; el procedimiento completo (generar el par de claves, custodia de la privada cifrada fuera del repo, firma y rotación) está en [`docs/FIRMA_RELEASES.md`](docs/FIRMA_RELEASES.md). No modifiques el zip después de firmar: cualquier cambio invalida el manifiesto y TeleVault rechazará la instalación.
+
+> **Pendiente:** la clave pública (`backend/release_public_key.pem`) aún no está publicada, así que la instalación automática sigue bloqueada y las actualizaciones son manuales. La primera release que incluya la clave pública **y** esté firmada con su privada activa el actualizador para las siguientes.
 
 ---
 
@@ -183,4 +201,4 @@ Para evitar subidas accidentales directas si más personas obtienen permisos de 
 ---
 
 > [!TIP]
-> **Seguridad ante todo:** Antes de cada `git commit`, revisa siempre con `git status` que no se esté añadiendo ningún archivo sensible (`.env`, archivos `.session` de Telegram o claves personales). El archivo `.gitignore` ya está configurado para protegerte, pero siempre es una buena práctica verificarlo.
+> **Seguridad ante todo:** Antes de cada `git commit`, revisa siempre con `git status` y `git diff` que no se esté añadiendo ningún archivo sensible: `.env`, `backend/config.json`, `backend/.secrets_key`, `backend/.api_token`, archivos `.session` de Telegram, enlaces de invitación privados ni la clave privada de firma de releases (`*private*.pem`/`*private*.key`). El `.gitignore` ya los cubre, pero verificarlo es obligatorio: un secreto que llega a GitHub hay que rotarlo aunque luego se borre del historial (ver [`SECURITY.md`](SECURITY.md)).

@@ -5104,6 +5104,71 @@ body.light-theme .audit-dest-select {
     color: #0f172a;
 }
 
+/* Confianza de la coincidencia de auditoría e informe de omisiones/errores */
+.audit-confidence-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    margin-top: 4px;
+    border-radius: 4px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.audit-confidence-badge.exact {
+    background: rgba(34, 197, 94, 0.15);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.3);
+}
+.audit-confidence-badge.probable {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.3);
+}
+.audit-confidence-badge.doubtful {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.audit-manual-review {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #f87171;
+}
+.audit-report-notices {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 0.82rem;
+    max-height: 180px;
+    overflow-y: auto;
+}
+.audit-report-notices h4 {
+    margin: 6px 0 4px;
+    font-size: 0.84rem;
+}
+.audit-report-notices ul {
+    margin: 0 0 6px;
+    padding-left: 18px;
+}
+.audit-report-notices li {
+    word-break: break-all;
+}
+body.light-theme .audit-report-notices {
+    background: #fffbeb;
+    border-color: #f59e0b;
+    color: #78350f;
+}
+body.light-theme .audit-confidence-badge.exact { color: #15803d; }
+body.light-theme .audit-confidence-badge.probable { color: #b45309; }
+body.light-theme .audit-confidence-badge.doubtful,
+body.light-theme .audit-manual-review { color: #b91c1c; }
+
 /* ---------------------------------------------------------------------------
    PESTAÑA COPIAS ENTRE CANALES / TEMAS
    --------------------------------------------------------------------------- */

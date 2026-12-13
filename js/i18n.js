@@ -30,7 +30,7 @@
                 bot_connected: "Conectado",
                 bot_not_configured: "Sin configurar",
                 bot_error: "Error de conexión",
-                shortcuts_hint: "Atajos de teclado: Alt+1 (Subidas), Alt+2 (Descargas), Alt+T (Tema), Alt+L (Idioma), Esc (Cerrar modal)"
+                shortcuts_hint: "Atajos de teclado: Alt+1 (Subidas), Alt+2 (Descargas), Alt+U o Ctrl+O (Seleccionar vídeos), Alt+T (Tema), Alt+L (Idioma), Esc (Cerrar modal)"
             },
             sidebar: {
                 title: "Canales",
@@ -45,6 +45,7 @@
                 sort_az: "Ordenar A-Z",
                 sort_za: "Ordenar Z-A",
                 order_saved: "Orden de canales y temas guardado correctamente.",
+                order_save_failed: "No se pudo guardar el orden de canales y temas en el servidor. Vuelve a intentarlo.",
                 order_reset: "Orden restablecido alfabéticamente.",
                 drag_handle_title: "Arrastra para mover",
                 collapse_title: "Comprimir menú lateral",
@@ -331,7 +332,17 @@
                 error_select_folder: "Error al seleccionar carpeta: {error}",
                 error_scan: "Error durante la auditoría: {error}",
                 error_queue: "Error al añadir archivos a la cola: {error}",
-                dest_unassigned: "-- Asignar destino manualmente --"
+                dest_unassigned: "-- Asignar destino manualmente --",
+                confidence_exact: "Confianza: exacto",
+                confidence_probable: "Confianza: probable",
+                confidence_doubtful: "Confianza: dudoso",
+                manual_review: "Revisión manual",
+                manual_review_hint: "Coincidencia dudosa: no se preselecciona; revísala y márcala manualmente si procede.",
+                doubtful_count: "{count} coincidencia(s) dudosa(s) sin preseleccionar: requieren revisión manual.",
+                report_omitted: "Omisiones del escaneo ({count})",
+                report_errors: "Errores del escaneo ({count})",
+                report_warnings: "Avisos del escaneo ({count})",
+                report_more: "… y {count} más"
             },
             copies: {
                 picker_title: "📋 Seleccionar vídeos de Telegram para copiar",
@@ -394,7 +405,7 @@
                 bot_connected: "Connected",
                 bot_not_configured: "Not configured",
                 bot_error: "Connection error",
-                shortcuts_hint: "Keyboard shortcuts: Alt+1 (Uploads), Alt+2 (Downloads), Alt+T (Theme), Alt+L (Language), Esc (Close modal)"
+                shortcuts_hint: "Keyboard shortcuts: Alt+1 (Uploads), Alt+2 (Downloads), Alt+U or Ctrl+O (Select videos), Alt+T (Theme), Alt+L (Language), Esc (Close modal)"
             },
             sidebar: {
                 title: "Channels",
@@ -409,6 +420,7 @@
                 sort_az: "Sort A-Z",
                 sort_za: "Sort Z-A",
                 order_saved: "Channel and topic order saved successfully.",
+                order_save_failed: "Could not save the channel and topic order on the server. Please try again.",
                 order_reset: "Order reset to alphabetical.",
                 drag_handle_title: "Drag to reorder",
                 collapse_title: "Collapse sidebar",
@@ -695,7 +707,17 @@
                 error_select_folder: "Error selecting folder: {error}",
                 error_scan: "Error during audit scan: {error}",
                 error_queue: "Error adding files to queue: {error}",
-                dest_unassigned: "-- Assign destination manually --"
+                dest_unassigned: "-- Assign destination manually --",
+                confidence_exact: "Confidence: exact",
+                confidence_probable: "Confidence: probable",
+                confidence_doubtful: "Confidence: doubtful",
+                manual_review: "Manual review",
+                manual_review_hint: "Doubtful match: not preselected; review it and check it manually if appropriate.",
+                doubtful_count: "{count} doubtful match(es) not preselected: they require manual review.",
+                report_omitted: "Scan omissions ({count})",
+                report_errors: "Scan errors ({count})",
+                report_warnings: "Scan warnings ({count})",
+                report_more: "… and {count} more"
             },
             copies: {
                 picker_title: "📋 Select Telegram videos to copy",

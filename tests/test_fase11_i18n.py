@@ -11,9 +11,11 @@ def load_translations():
     src = (ROOT / "js" / "i18n.js").read_text(encoding="utf-8")
     match = re.search(r"const translations = (\{.*?\n    \});", src, re.S)
     assert match, "no se encontró el diccionario de traducciones"
+    # Por stdin: en Windows la línea de comandos tiene límite (~32k) y el
+    # diccionario completo lo supera (WinError 206).
+    script = f"const t={match.group(1)}; console.log(JSON.stringify(t))"
     out = subprocess.check_output(
-        ["node", "-e", f"const t={match.group(1)}; console.log(JSON.stringify(t))"],
-        text=True)
+        ["node", "-"], input=script, text=True, encoding="utf-8")
     return json.loads(out)
 
 

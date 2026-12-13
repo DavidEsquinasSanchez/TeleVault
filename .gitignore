@@ -37,3 +37,10 @@ backend/.api_token
 .vscode/
 .idea/
 
+
+# Clave privada de firma de releases (NUNCA al repo; la publica si va)
+*private*.pem
+*private*.key
+# Staging/backup temporales del actualizador
+.update-staging-*/
+.update-backup-*/

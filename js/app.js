@@ -5929,9 +5929,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (updateLatestVer) updateLatestVer.textContent = latest;
             if (updateReleaseNotes) updateReleaseNotes.innerHTML = formatMarkdownNotes(updateData.release_notes);
             if (btnConfirmInstallUpdate) {
-                btnConfirmInstallUpdate.disabled = true;
-                btnConfirmInstallUpdate.textContent = 'Instalación automática desactivada';
-                btnConfirmInstallUpdate.title = 'Desactivada por seguridad hasta disponer de releases firmadas. Actualiza manualmente desde GitHub Releases.';
+                const canInstall = !!updateData.install_available;
+                btnConfirmInstallUpdate.disabled = !canInstall;
+                btnConfirmInstallUpdate.textContent = canInstall
+                    ? 'Descargar e instalar (release firmada)'
+                    : 'Instalación automática no disponible';
+                btnConfirmInstallUpdate.title = canInstall
+                    ? 'Se verificará la firma Ed25519 de la release antes de instalar.'
+                    : 'Falta la clave pública de firma o la release no publica assets firmados. Actualiza manualmente desde GitHub Releases.';
             }
         }
 
@@ -5944,10 +5949,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     async function handleInstallUpdate() {
-        // Fase 0/1 (v3.7.1): instalación automática bloqueada hasta la Fase 2.
-        alert('La instalación automática está desactivada temporalmente por seguridad, hasta disponer de releases firmadas. Descarga la nueva versión manualmente desde GitHub Releases.');
-        return;
         if (isInstallingUpdate) return;
+        if (!cachedUpdateInfo?.install_available) {
+            alert('La instalación automática no está disponible: falta la clave pública de firma o la release no publica assets firmados. Descarga la nueva versión manualmente desde GitHub Releases.');
+            return;
+        }
 
         // Comprobar que no haya transferencias activas
         const hasUploading = filesToUpload && filesToUpload.some(f => isWorkingStatus(f.status));
@@ -5973,7 +5979,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (updateProgressStatus) updateProgressStatus.textContent = 'Descargando paquete oficial de actualización desde GitHub...';
 
         const tag = cachedUpdateInfo?.latest_version || null;
-        const url = cachedUpdateInfo?.download_url || null;
 
         try {
             // Simular avance inicial fluido
@@ -5982,7 +5987,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (isInstallingUpdate && updateProgressStatus) updateProgressStatus.textContent = 'Verificando e instalando archivos actualizados...';
             }, 800);
 
-            const result = await window.TelegramAPI.installUpdate(tag, url);
+            const result = await window.TelegramAPI.installUpdate();
 
             if (updateProgressBar) updateProgressBar.style.width = '100%';
             if (updateProgressStatus) {
@@ -5994,6 +5999,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             addLog(`TeleVault se ha actualizado con éxito a la versión ${result.version || tag}.`, 'success');
 
+            if (!result.restarting) {
+                isInstallingUpdate = false;
+                if (btnCloseUpdateModal) btnCloseUpdateModal.style.display = '';
+                if (updateProgressStatus) updateProgressStatus.textContent = result.message || 'Actualizado. Cierra y vuelve a abrir TeleVault.';
+                return;
+            }
             // Countdown para recarga automática
             let countdown = 2;
             const targetUrl = window.location.origin + window.location.pathname + '?v=' + Date.now();

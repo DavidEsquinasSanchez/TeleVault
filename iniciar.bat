@@ -47,22 +47,43 @@ exit /b 1
 "%PY%" --version
 echo.
 
-:: 2) Dependencias: con requirements.lock se instalan EXACTAMENTE esas versiones;
-::    la primera vez se instala requirements.txt y se genera el lock.
-::    Si ya estan instaladas, pip no descarga nada y tarda un par de segundos.
-if exist requirements.lock goto :install_lock
-"%PY%" -m pip install -r requirements.txt --disable-pip-version-check -q
-if errorlevel 1 goto :deps_failed
-"%PY%" -m pip freeze > requirements.lock
-goto :deps_done
+:: 2) Dependencias: requirements.lock esta VERSIONADO con versiones exactas y
+::    hashes. tools\check_lock.py verifica que el lock corresponde al
+::    requirements.txt actual (hash en su cabecera):
+::      0 = al dia  -> instalar desde el lock con --require-hashes
+::      1 = sin lock / 2 = desactualizado -> instalar requirements.txt y avisar
+::    Nunca se genera ni se sobrescribe el lock en local: regenerarlo es tarea
+::    de desarrollo (ver docs\DESARROLLO.md), para que todos instalen lo mismo.
+"%PY%" tools\check_lock.py >nul 2>&1
+if errorlevel 2 goto :lock_stale
+if errorlevel 1 goto :lock_missing
+goto :install_lock
 
 :install_lock
-"%PY%" -m pip install -r requirements.lock --disable-pip-version-check -q
+"%PY%" -m pip install --require-hashes -r requirements.lock --disable-pip-version-check -q
+if errorlevel 1 goto :deps_failed
+goto :deps_done
+
+:lock_stale
+echo [AVISO] requirements.lock esta desactualizado respecto a requirements.txt.
+echo         Se instalan los rangos de requirements.txt. Regenera el lock
+echo         siguiendo docs\DESARROLLO.md antes de publicar una release.
+goto :install_requirements
+
+:lock_missing
+echo [AVISO] No existe requirements.lock. Se instalan los rangos de requirements.txt.
+goto :install_requirements
+
+:install_requirements
+"%PY%" -m pip install -r requirements.txt --disable-pip-version-check -q
 if errorlevel 1 goto :deps_failed
 goto :deps_done
 
 :deps_failed
-echo [ERROR] No se pudieron instalar las dependencias. Comprueba tu conexion a Internet.
+echo [ERROR] No se pudieron instalar las dependencias.
+echo         Causas posibles: sin conexion, version de Python no soportada
+echo         (se necesita 3.10-3.13), lock desactualizado o disco lleno.
+echo         Revisa el mensaje de pip ejecutando:  "%PY%" -m pip install -r requirements.lock
 pause
 exit /b 1
 

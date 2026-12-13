@@ -1,0 +1,21 @@
+version: 2
+updates:
+  # Dependencias Python: al aceptar un PR de Dependabot hay que regenerar
+  # requirements.lock (ver docs/DESARROLLO.md) antes de mergear.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "python"]
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "ci"

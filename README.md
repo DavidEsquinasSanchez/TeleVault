@@ -135,7 +135,7 @@ El proyecto incluye un script inteligente (`iniciar.bat`) que se encarga de todo
 
 3. Instala las dependencias necesarias:
    ```bash
-   pip install -r requirements.txt
+   pip install --require-hashes -r requirements.lock
    ```
 
 4. Ejecuta el servidor FastAPI con Python:
@@ -213,6 +213,22 @@ TeleVault/
 * [ ] Planificador (*Scheduler*) de subidas automáticas por fecha y franja horaria.
 * [ ] Soporte para pausar y reanudar descargas individuales.
 * [ ] Métricas estadísticas de cuota de almacenamiento y ancho de banda transferido.
+
+---
+
+## 🧪 Desarrollo y tests
+
+La suite de tests no necesita Telegram ni red:
+
+```bash
+pip install --require-hashes -r requirements.lock
+python -m unittest discover -s tests -v
+```
+
+CI (GitHub Actions) valida Windows/Linux con Python 3.10-3.13 en cada push
+y PR. Las dependencias se instalan desde `requirements.lock` versionado con
+hashes; cómo regenerarlo y el resto de detalles están en
+[`docs/DESARROLLO.md`](docs/DESARROLLO.md).
 
 ---
 

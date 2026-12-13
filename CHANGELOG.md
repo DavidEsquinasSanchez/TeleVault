@@ -1,5 +1,41 @@
 # Changelog
 
+## [3.8.1] - 2026-12-13
+
+Fase 4 del plan de corrección P0/P1: red de seguridad (tests, CI y
+dependencias reproducibles).
+
+### Añadido
+- **CI en GitHub Actions** (`.github/workflows/ci.yml`): matriz
+  Windows/Linux × Python 3.10-3.13 con instalación desde el lock con
+  hashes, comprobación de sintaxis Python/JS, ruff con reglas básicas y la
+  suite unittest completa en cada push a `main` y cada PR.
+- **Tests de parser/auditoría y de configuración del proyecto:** episodios
+  `S01E05`/`1x05`/`Cap105`/carpeta de temporada, matching de títulos y de
+  episodios, y verificación de lock/CI/Dependabot. El falso positivo
+  `1x1` dentro de `1x10` queda documentado como `expectedFailure` hasta la
+  corrección de auditoría de la Fase 5.
+- **`pyproject.toml`** con `requires-python >=3.10,<3.14`, dependencias
+  directas y configuración mínima de ruff.
+- **Dependabot** semanal para pip y GitHub Actions.
+- **`docs/DESARROLLO.md`:** cómo ejecutar tests, CI y regenerar el lock.
+
+### Cambiado
+- **`requirements.lock` versionado con hashes** (lock universal generado
+  con `uv --universal --generate-hashes`): `iniciar.bat` y CI instalan
+  exactamente las mismas versiones verificadas con `--require-hashes`.
+  La cabecera del lock lleva el hash de `requirements.txt`;
+  `tools/check_lock.py` detecta si queda desactualizado, en cuyo caso
+  `iniciar.bat` avisa e instala los rangos en vez de usar un lock obsoleto
+  en silencio. Ya no se genera un lock local en el primer arranque.
+- Rangos de dependencias acotados en todos los casos
+  (`imageio-ffmpeg<1`, `cryptg<1` en el opcional).
+- `actualizar.bat` valida que el Python del entorno existe y es
+  3.10-3.13 (con búsqueda alternativa), comprueba que existe el
+  actualizador y propaga su código de salida.
+- `.gitignore` ya no ignora `requirements.lock` y cubre artefactos de
+  calidad/CI (`.ruff_cache/`, cobertura, `dist/`, `build/`).
+
 ## [3.8.0] - 2026-12-13
 
 Fase 3 del plan de corrección P0/P1: integridad de datos.

@@ -460,6 +460,29 @@ def parse_media_filename(filename: str, parent_folder: str = "",
         return _series_result(series_name, season, episodes,
                               _extract_release_year(raw_title))
 
+    # 3b. Numeración absoluta con cero inicial: "Keroro 002 - titulo".
+    # 0xx nunca es concatenación de temporada (no hay temporada 0), así
+    # que es el episodio absoluto 1-99 de la temporada 1, igual que en
+    # el frontend (copias/subidas). Sin cero inicial no se asume serie:
+    # un 230 suelto sin carpeta de temporada puede ser una película.
+    m_abs_zero = re.search(
+        r"(?:^|[\s._\-\[])0(\d{2})(?:[\s._\-\]]|$)", name_no_ext)
+    parent_season_hint = _season_from_folder(parent_folder)
+    if parent_season_hint is None:
+        m_hint = re.search(
+            r"(?:temporada|season|temp\.?)\s*(\d+)",
+            parent_folder or "", re.IGNORECASE)
+        parent_season_hint = int(m_hint.group(1)) if m_hint else None
+    if m_abs_zero and int(m_abs_zero.group(1)) > 0 and \
+            parent_season_hint in (None, 1):
+        raw_title = name_no_ext[:m_abs_zero.start()].strip(" ._-")
+        if raw_title:
+            series_name = _resolve_series_name(
+                raw_title, parent_folder, grandparent_folder)
+            return _series_result(
+                series_name, 1, [int(m_abs_zero.group(1))],
+                _extract_release_year(raw_title))
+
     # 4. Carpeta contenedora de temporada (Serie/Temporada 1/07 - título,
     #    Serie/Temporada 1/Capítulo 7, doble 01-02)
     parent_season = _season_from_folder(parent_folder)

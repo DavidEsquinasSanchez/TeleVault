@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.16.3] - 2026-12-13
+
+### Corregido
+- **Numeración absoluta de episodios:** al copiar o subir archivos tipo
+  «Keroro 002 - título.avi» a un tema de Temporada 1, el destino salía
+  siempre «1x01». Ahora `0xx` es el episodio absoluto 1-99 y un número
+  de 3 dígitos que no empieza por la temporada destino es absoluto
+  (230 en T1 -> 1x230), saltando resoluciones. Se mantiene la
+  concatenación existente cuando empieza por la temporada (101 en T1
+  -> 1x01, 401 en T4 -> 4x01, Cap.104 -> 1x04) y el episodio 00 deja
+  de producirse («100» en T1 -> 1x100). La auditoría reconoce también
+  `0xx` sin carpeta de temporada.
+
 ## [3.16.2] - 2026-12-13
 
 ### Corregido

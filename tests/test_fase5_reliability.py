@@ -61,7 +61,7 @@ class MainHelpersTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import os
-        cls.tmp = tempfile.TemporaryDirectory()
+        cls.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         os.environ["TELEVAULT_DATA_DIR"] = cls.tmp.name
         os.environ["TELEVAULT_FRONTEND_DIR"] = str(
             Path(__file__).resolve().parent.parent)
@@ -73,6 +73,20 @@ class MainHelpersTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        # En Windows el FileHandler de main mantiene abierto
+        # logs/nigroserver.log y bloquea el borrado del temporal:
+        # cerrar los handlers que apunten dentro antes de limpiar.
+        import logging
+        root = Path(cls.tmp.name).resolve()
+        for logger in [logging.getLogger()] + list(
+                logging.Logger.manager.loggerDict.values()):
+            if not isinstance(logger, logging.Logger):
+                continue
+            for handler in list(logger.handlers):
+                base = getattr(handler, "baseFilename", None)
+                if base and root in Path(base).resolve().parents:
+                    logger.removeHandler(handler)
+                    handler.close()
         cls.tmp.cleanup()
 
     def test_general_topic_visible_and_custom_order(self):

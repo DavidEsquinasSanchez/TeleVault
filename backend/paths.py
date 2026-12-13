@@ -26,7 +26,9 @@ def resolve_dirs(base_dir=None, environ=None, frozen=None, executable=None):
     if frozen:
         root = Path(executable).resolve().parent if executable else exe_dir()
         default_data = root / "data"
-        default_frontend = root
+        # PyInstaller onedir coloca los datas en <exe>/_internal/
+        internal = root / "_internal"
+        default_frontend = internal if (internal / "index.html").is_file() else root
     else:
         default_data = base
         default_frontend = base.parent

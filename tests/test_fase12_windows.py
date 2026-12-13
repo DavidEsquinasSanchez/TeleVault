@@ -22,6 +22,18 @@ class WindowsAutonomoTests(unittest.TestCase):
         self.assertEqual(frontend, exe.parent)
         self.assertEqual(data, exe.parent / "data")
 
+    def test_frozen_frontend_en_internal(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "_internal").mkdir()
+            (root / "_internal" / "index.html").write_text("x", encoding="utf-8")
+            base, data, frontend = resolve_dirs(
+                ROOT / "backend", environ={}, frozen=True,
+                executable=root / "TeleVault.exe")
+            self.assertEqual(frontend, root / "_internal")
+            self.assertEqual(data, root / "data")
+
     def test_env_sigue_mandando(self):
         base, data, frontend = resolve_dirs(
             ROOT / "backend",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.16.2] - 2026-12-13
+
+### Corregido
+- **Paquete Windows:** el frontend empaquetado vive en `_internal/` junto
+  al exe (PyInstaller onedir); la resolución de rutas frozen ahora lo
+  busca ahí y deja de responder «index.html no encontrado».
+
 ## [3.16.1] - 2026-12-13
 
 ### Actualizado

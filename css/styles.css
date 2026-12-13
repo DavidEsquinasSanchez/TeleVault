@@ -5481,3 +5481,11 @@ body.light-theme .copy-dup-badge {
 }
 
 
+
+/* Fase 7: drag-and-drop y búsqueda sidebar */
+.drop-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.drop-overlay.hidden { display: none; }
+.drop-overlay-box { border: 2px dashed var(--accent, #4da3ff); border-radius: 16px; padding: 48px 64px; font-size: 1.25rem; background: var(--bg-secondary, #1c1f26); color: var(--text-primary, #fff); }
+.sidebar-search-wrapper { padding: 8px 12px; }
+.sidebar-search-input { width: 100%; box-sizing: border-box; }
+.btn-show-more-videos { background: none; border: none; color: var(--accent, #4da3ff); cursor: pointer; padding: 6px 12px; }

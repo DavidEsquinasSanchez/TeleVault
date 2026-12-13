@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
@@ -2619,6 +2619,77 @@ async def select_files():
             })
     return files
 
+
+
+MAX_DROP_FILES = 100
+MAX_DROP_TOTAL_BYTES = 20 * 1024 * 1024 * 1024
+DROP_VIDEO_EXTENSIONS = {".mkv", ".mp4", ".avi", ".mov", ".webm", ".m4v",
+                         ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".m2ts"}
+
+
+def _register_selected_path(p: str, files: list):
+    """Registra una ruta local en selected_files (fracciona > umbral)."""
+    size = os.path.getsize(p)
+    filename = os.path.basename(p)
+    name_no_ext = os.path.splitext(filename)[0]
+    if size > SPLIT_THRESHOLD_BYTES:
+        num_parts = math.ceil(size / SPLIT_THRESHOLD_BYTES)
+        group_key = uuid.uuid4().hex
+        for part_idx in range(1, num_parts + 1):
+            part_id = uuid.uuid4().hex
+            start_byte = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
+            part_size = SPLIT_THRESHOLD_BYTES if part_idx < num_parts else (size - start_byte)
+            selected_files[part_id] = {
+                "group_key": group_key, "path": p, "name": filename,
+                "size": part_size, "is_part": True, "part_index": part_idx,
+                "total_parts": num_parts, "start_byte": start_byte,
+                "length_bytes": part_size,
+            }
+            files.append({"id": part_id, "name": filename, "size": part_size,
+                          "totalFileSize": size, "isPart": True,
+                          "partIndex": part_idx, "totalParts": num_parts,
+                          "originalBase": name_no_ext})
+    else:
+        file_id = uuid.uuid4().hex
+        selected_files[file_id] = {"path": p, "name": filename, "size": size,
+                                   "is_part": False}
+        files.append({"id": file_id, "name": filename, "size": size,
+                      "totalFileSize": size, "isPart": False,
+                      "originalBase": name_no_ext})
+
+
+@app.post("/api/drop_files")
+async def drop_files(files: list[UploadFile] = File(...)):
+    """Recibe archivos arrastrados a la ventana (sin ruta local en el
+    navegador): se guardan en temporal seguro y se registran igual que
+    los elegidos con el selector nativo."""
+    if not files or len(files) > MAX_DROP_FILES:
+        raise HTTPException(413, f"Demasiados archivos (máx. {MAX_DROP_FILES})")
+    drop_dir = TEMP_DIR / "drop" / uuid.uuid4().hex
+    drop_dir.mkdir(parents=True, exist_ok=True)
+    registered, total = [], 0
+    try:
+        for upload in files:
+            safe_name = Path(upload.filename or "archivo").name
+            if Path(safe_name).suffix.lower() not in DROP_VIDEO_EXTENSIONS:
+                raise HTTPException(415, f"Extensión no admitida: {safe_name}")
+            dest = (drop_dir / safe_name).resolve()
+            if drop_dir.resolve() not in dest.parents:
+                raise HTTPException(400, "Nombre de archivo no válido")
+            with open(dest, "wb") as out:
+                while True:
+                    chunk = await upload.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > MAX_DROP_TOTAL_BYTES:
+                        raise HTTPException(413, "Tamaño total arrastrado excesivo")
+                    out.write(chunk)
+            _register_selected_path(str(dest), registered)
+    except Exception:
+        shutil.rmtree(drop_dir, ignore_errors=True)
+        raise
+    return registered
 
 @app.get("/api/channels")
 async def get_channels_api(refresh: bool = False):

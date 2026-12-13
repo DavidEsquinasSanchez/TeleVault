@@ -4,7 +4,7 @@
 # requirements.txt) y la configuracion minima de calidad.
 [project]
 name = "televault"
-version = "3.10.0"
+version = "3.11.0"
 description = "Gestor local de subidas, descargas y organizacion multimedia en canales, grupos y foros de Telegram"
 requires-python = ">=3.10,<3.14"
 license = { text = "MIT" }

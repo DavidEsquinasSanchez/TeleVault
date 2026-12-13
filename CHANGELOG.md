@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.11.0] - 2026-12-13
+
+### Añadido
+- **Drag-and-drop:** arrastra vídeos a la ventana para encolarlos como
+  subidas, con overlay visual, validación de extensiones y reutilizando
+  la cola existente. Como el navegador no da la ruta local, los archivos
+  se reciben en un temporal seguro del backend con límites de número y
+  tamaño y protección contra path traversal.
+- **Búsqueda en el sidebar:** filtra canales y temas con debounce y
+  resaltado seguro del texto coincidente.
+
 ## [3.10.0] - 2026-12-13
 
 ### Mejorado

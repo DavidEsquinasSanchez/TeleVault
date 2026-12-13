@@ -51,6 +51,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ----------------------------------------------------------------- Estado
     let telegramData = [];
+    let sidebarSearchQuery = '';
     let filesToUpload = [];
     let fileToDeleteId = null;
     let currentSortColumn = 'transformedName';
@@ -1073,7 +1074,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (btnEmpty) btnEmpty.addEventListener('click', () => openChannelsModal(true));
             return;
         }
+        const sidebarQuery = sidebarSearchQuery.trim().toLowerCase();
+        const groupMatches = (grupo) => !sidebarQuery
+            || (grupo.nombre || '').toLowerCase().includes(sidebarQuery)
+            || (grupo.temas || []).some(t => (t.nombre || '').toLowerCase().includes(sidebarQuery));
         telegramData.forEach((grupo, gIdx) => {
+            if (!groupMatches(grupo)) return;
             const folderDiv = document.createElement('div');
             folderDiv.className = 'folder-item folder-collapsible';
             const isChannelExpanded = expandedChannels.has(grupo.id);
@@ -1107,7 +1113,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const titleText = document.createElement('span');
             titleText.className = 'folder-title-text';
-            titleText.textContent = grupo.nombre;
+            if (sidebarQuery && (grupo.nombre || '').toLowerCase().includes(sidebarQuery)) {
+                const idx = grupo.nombre.toLowerCase().indexOf(sidebarQuery);
+                const mark = document.createElement('mark');
+                mark.textContent = grupo.nombre.slice(idx, idx + sidebarQuery.length);
+                titleText.append(document.createTextNode(grupo.nombre.slice(0, idx)), mark,
+                    document.createTextNode(grupo.nombre.slice(idx + sidebarQuery.length)));
+            } else {
+                titleText.textContent = grupo.nombre;
+            }
 
             titleDiv.append(toggleIcon, folderIcon, titleText);
 
@@ -4288,9 +4302,49 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // Evita que soltar un vídeo en la página haga que el navegador lo abra
+    // Drag-and-drop de archivos a la ventana para encolar subidas
+    const dropOverlay = document.getElementById('dropOverlay');
+    let dragDepth = 0;
+    window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragDepth++;
+        if (dropOverlay) dropOverlay.classList.remove('hidden');
+    });
+    window.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0 && dropOverlay) dropOverlay.classList.add('hidden');
+    });
     window.addEventListener('dragover', (e) => e.preventDefault());
-    window.addEventListener('drop', (e) => e.preventDefault());
+    window.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        if (dropOverlay) dropOverlay.classList.add('hidden');
+        const dropped = Array.from(e.dataTransfer ? e.dataTransfer.files : []);
+        if (!dropped.length) return;
+        const VIDEO_EXT = ['.mkv', '.mp4', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv', '.flv', '.ts', '.m2ts'];
+        const valid = dropped.filter(f => VIDEO_EXT.some(ext => f.name.toLowerCase().endsWith(ext)));
+        if (valid.length < dropped.length) {
+            addLog(`Se omitieron ${dropped.length - valid.length} archivo(s) con extensión no admitida.`, 'warning');
+        }
+        if (!valid.length) return;
+        try {
+            addLog(`Recibiendo ${valid.length} archivo(s) arrastrado(s)...`, 'info');
+            const files = await window.TelegramAPI.dropFiles(valid);
+            await addFilesToQueue(files);
+        } catch (error) {
+            addLog(`Error al recibir archivos arrastrados: ${error.message}`, 'error');
+        } finally {
+            validateForm();
+        }
+    });
+    const inputSidebarSearch = document.getElementById('inputSidebarSearch');
+    if (inputSidebarSearch) {
+        inputSidebarSearch.addEventListener('input', window.TeleVaultPerf.debounce(() => {
+            sidebarSearchQuery = inputSidebarSearch.value;
+            renderSidebar();
+        }, 150));
+    }
 
     // ------------------------------------------------------------------ Tabla
     function getStatusClass(status) {

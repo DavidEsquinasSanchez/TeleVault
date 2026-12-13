@@ -77,7 +77,8 @@ actualizaciones en GitHub).
 
 ## 📋 Requisitos
 
-* **Python 3.10–3.13** (3.14 aún no está validado).
+* **Python 3.10–3.13** (3.14 aún no está validado), salvo el paquete
+  Windows autónomo, que no necesita Python ni Git.
 * Un **bot de Telegram** creado con `@BotFather` y tus claves
   `TG_API_ID` / `TG_API_HASH` de [my.telegram.org](https://my.telegram.org).
   Las tres credenciales son necesarias para conectar; el token por sí solo
@@ -103,6 +104,17 @@ instala las dependencias desde `requirements.lock` con verificación de
 hashes (y `cryptg` opcional si está disponible), arranca el servidor y te
 indica la URL. La aplicación queda en **`http://127.0.0.1:3000`**, accesible
 solo desde tu equipo. Cierra la ventana o pulsa `Ctrl+C` para detenerla.
+
+### Windows autónomo: sin Python ni Git
+
+Descarga `TeleVault-Windows.zip` de una release (cuando esté publicado),
+descomprímelo y ejecuta **`TeleVault.exe`**. No necesitas Python ni Git:
+el paquete PyInstaller incluye el intérprete y las dependencias, abre el
+navegador al estar listo y guarda tus datos escribibles en la carpeta
+`data` junto al ejecutable. Para compilarlo desde el código en Windows:
+doble clic en `build_windows.bat` (genera `dist/TeleVault/`). El workflow
+propuesto para compilarlo en GitHub Actions está en
+`docs/ci-windows-build.yml.txt`.
 
 ### Sin Git: desde el zip de una release
 

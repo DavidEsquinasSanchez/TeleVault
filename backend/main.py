@@ -148,10 +148,13 @@ TELEGRAM_REQUEST_TIMEOUT = 30   # s por petición MTProto de escaneo/temas
 TELEGRAM_REQUEST_ATTEMPTS = 2   # intentos por petición antes de rendirse
 SCAN_TIMEOUT_CIRCUIT = 3        # timeouts seguidos que abortan el escaneo
 
-# Rutas (por defecto junto a este archivo; el frontend está en la carpeta superior)
-BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.getenv("TELEVAULT_DATA_DIR") or os.getenv("NIGRO_DATA_DIR", BASE_DIR))
-FRONTEND_DIR = Path(os.getenv("TELEVAULT_FRONTEND_DIR") or os.getenv("NIGRO_FRONTEND_DIR", BASE_DIR.parent))
+# Rutas: desarrollo (backend/ + frontend en el padre) o paquete autónomo
+# PyInstaller (frontend junto al .exe, datos en <exe>/data). Ver paths.py.
+try:
+    from backend.paths import resolve_dirs
+except ImportError:
+    from paths import resolve_dirs
+BASE_DIR, DATA_DIR, FRONTEND_DIR = resolve_dirs(Path(__file__).resolve().parent)
 LOG_DIR = DATA_DIR / "logs"
 CACHE_FILE = DATA_DIR / "topics_cache.json"
 CHANNELS_FILE = DATA_DIR / "channels.json"

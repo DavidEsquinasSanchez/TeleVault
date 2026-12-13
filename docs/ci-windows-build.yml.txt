@@ -1,0 +1,33 @@
+# Workflow propuesto para compilar el paquete Windows autónomo.
+# David: cópialo a .github/workflows/windows-build.yml (Muse no tiene
+# permiso de workflows) para activarlo. Genera el artefacto
+# TeleVault-Windows.zip en cada tag v* o ejecución manual.
+name: Windows package
+
+"on":
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.lock
+      - name: Construir paquete autónomo
+        run: python tools/build_windows.py
+      - name: Comprimir paquete
+        shell: pwsh
+        run: Compress-Archive -Path dist/TeleVault -DestinationPath TeleVault-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeleVault-Windows
+          path: TeleVault-Windows.zip

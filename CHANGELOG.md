@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.16.0] - 2026-12-13
+
+### Añadido
+- **Paquete Windows autónomo sin Python ni Git:** `TeleVault.spec`
+  (PyInstaller onedir), `build_windows.bat` y `tools/build_windows.py`
+  generan `dist/TeleVault/TeleVault.exe` con frontend junto al ejecutable
+  y datos escribibles en `data/`. Detección frozen en `backend/paths.py`
+  sin cambiar el modo desarrollo. Workflow de compilación propuesto en
+  `docs/ci-windows-build.yml.txt` para copiar a `.github/workflows/`.
+
 ## [3.15.0] - 2026-12-13
 
 ### Añadido

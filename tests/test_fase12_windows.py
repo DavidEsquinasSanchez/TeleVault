@@ -28,8 +28,8 @@ class WindowsAutonomoTests(unittest.TestCase):
             environ={"TELEVAULT_DATA_DIR": "/tmp/datos",
                      "TELEVAULT_FRONTEND_DIR": "/tmp/front"},
             frozen=True, executable="/opt/TeleVault/TeleVault.exe")
-        self.assertEqual(str(data), "/tmp/datos")
-        self.assertEqual(str(frontend), "/tmp/front")
+        self.assertEqual(data, Path("/tmp/datos"))
+        self.assertEqual(frontend, Path("/tmp/front"))
 
     def test_spec_y_build_presentes(self):
         spec = (ROOT / "TeleVault.spec").read_text(encoding="utf-8")

@@ -123,8 +123,11 @@ SESSION_NAME = "nigroserver_session"
 # Sin canales por defecto del autor: una instalación nueva empieza vacía
 # (solo se migran canales ya presentes en la caché local, si los hay).
 DEFAULT_CHANNELS = []
-MAX_SELECTED_FILES = 500
-MAX_QUEUE_ITEMS = 200
+# Lotes grandes reales (una serie completa puede superar los 200
+# capítulos): 1000 elementos por lote en copias, descargas, auditoría
+# y selector de subidas, manteniendo un tope anti-abuso claro.
+MAX_SELECTED_FILES = 1000
+MAX_QUEUE_ITEMS = 1000
 MAX_CONCURRENT_UPLOADS = 3
 MIN_FREE_BYTES = 64 * 1024 * 1024
 
@@ -1950,6 +1953,22 @@ def validate_key(key: str) -> str:
     if not KEY_RE.match(key or ""):
         raise HTTPException(400, "Identificador de subida no válido")
     return key
+
+
+def validate_queue_items(items) -> list:
+    """Valida el tamaño de un lote de cola (copias/descargas/auditoría).
+
+    Devuelve la lista si es válida; 413 con mensaje claro si supera
+    MAX_QUEUE_ITEMS. La lista vacía la gestiona cada endpoint.
+    """
+    if not isinstance(items, list):
+        raise HTTPException(400, "Formato de elementos no válido")
+    if len(items) > MAX_QUEUE_ITEMS:
+        raise HTTPException(
+            413,
+            f"Demasiados elementos en el lote: {len(items)} "
+            f"(máx. {MAX_QUEUE_ITEMS} por lote; divide la selección)")
+    return items
 
 
 def validate_chat(chat_id: str) -> int:
@@ -4011,9 +4030,7 @@ async def audit_prepare_queue(request: Request):
     except Exception:
         raise HTTPException(400, "JSON inválido")
 
-    items = body.get("items", [])
-    if len(items) > MAX_QUEUE_ITEMS:
-        raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
+    items = validate_queue_items(body.get("items", []))
     if not items:
         return {"ok": True, "queue_items": []}
 
@@ -4210,8 +4227,7 @@ async def start_download(
         except Exception:
             raise HTTPException(400, "Formato JSON de items inválido")
 
-        if not isinstance(raw_items, list) or len(raw_items) > MAX_QUEUE_ITEMS:
-            raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
+        raw_items = validate_queue_items(raw_items)
         for it in raw_items:
             c_id = validate_chat(it["chatId"])
             if default_chat is None:
@@ -4754,8 +4770,7 @@ async def start_copy(itemsJson: str = Form(...)):
 
     if not isinstance(raw_items, list) or not raw_items:
         raise HTTPException(400, "Debes seleccionar al menos un vídeo para copiar")
-    if len(raw_items) > MAX_QUEUE_ITEMS:
-        raise HTTPException(413, f"Demasiados elementos (máx. {MAX_QUEUE_ITEMS})")
+    validate_queue_items(raw_items)
 
     items_to_copy = []
     cached_by_chat = {}

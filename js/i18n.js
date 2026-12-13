@@ -837,6 +837,13 @@
             return val;
         },
 
+        // Pluralización sencilla ES/EN: clave_one / clave_other con {count}
+        tn(key, count, params = null) {
+            const suffix = count === 1 ? '_one' : '_other';
+            return this.t(key + suffix, this.t(key, '', params),
+                { ...(params || {}), count });
+        },
+
         applyTranslations(root = document) {
             // 1. Textos directos o en elementos con data-i18n
             root.querySelectorAll('[data-i18n]').forEach(el => {

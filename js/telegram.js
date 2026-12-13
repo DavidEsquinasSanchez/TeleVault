@@ -266,6 +266,16 @@ const TelegramAPI = {
         return await response.json();
     },
 
+    // Archivos arrastrados a la ventana: el navegador no da ruta local,
+    // se suben al backend local que los guarda en temporal seguro.
+    async dropFiles(fileList) {
+        const form = new FormData();
+        for (const f of fileList) form.append('files', f, f.name);
+        const response = await apiFetch('/drop_files', { method: 'POST', body: form });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
     async health() {
         const response = await apiFetch('/health');
         if (!response.ok) throw new ApiError(await readError(response), response.status);

@@ -4400,9 +4400,49 @@ async def clear_downloads(mode: Optional[str] = Form("completed")):
     return {"ok": True, "queue": download_state["queue"]}
 
 
+
+# Estados por código (Fase 8): la API expone status_code estable y el
+# frontend traduce al pintar; "status" textual se mantiene por compatibilidad.
+STATUS_CODES = ("pending", "uploading", "downloading", "copying",
+                "completed", "error", "paused", "cancelled")
+_progress_seq = {"download": 0, "copy": 0}
+
+
+def status_code_of(status: str) -> str:
+    s = (status or "").strip().lower()
+    if s.startswith(("descargando", "downloading")):
+        return "downloading"
+    if s.startswith(("subiendo", "preparando", "enviando", "reintentando",
+                     "uploading")):
+        return "uploading"
+    if s.startswith(("copiando", "copying")):
+        return "copying"
+    if s.startswith(("completado", "finalizado", "subido ok", "completed")):
+        return "completed"
+    if s.startswith(("error", "fallo")):
+        return "error"
+    if s.startswith(("pausado", "pausa", "paused")):
+        return "paused"
+    if s.startswith(("cancelado", "cancelando", "cancelled")):
+        return "cancelled"
+    return "pending"
+
+
+def _with_status_codes(payload: dict, channel: str) -> dict:
+    _progress_seq[channel] += 1
+    payload = dict(payload)
+    payload["seq"] = _progress_seq[channel]
+    payload["status_code"] = status_code_of(payload.get("status", ""))
+    payload["queue"] = [
+        {**item, "status_code": status_code_of(item.get("status", ""))}
+        if isinstance(item, dict) else item
+        for item in payload.get("queue", [])
+    ]
+    return payload
+
 @app.get("/api/download_progress")
 async def get_download_progress():
-    return {
+    return _with_status_codes({
         "active": download_state["active"],
         "status": download_state["status"],
         "percent": download_state["percent"],
@@ -4415,7 +4455,7 @@ async def get_download_progress():
         "queue": download_state.get("queue", []),
         "error": download_state["error"],
         "logs": download_state["logs"][-25:]
-    }
+    }, "download")
 
 
 @app.get("/api/download_progress/stream")
@@ -4442,7 +4482,7 @@ async def stream_download_progress(request: Request):
                     "error": download_state["error"],
                     "logs": download_state["logs"][-25:]
                 }
-
+                payload = _with_status_codes(payload, "download")
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
                 if not payload["active"]:
@@ -4837,7 +4877,7 @@ async def clear_copies(mode: Optional[str] = Form("completed")):
 
 
 def _build_copy_progress_payload() -> dict:
-    return {
+    return _with_status_codes({
         "active": copy_state["active"],
         "status": copy_state["status"],
         "percent": copy_state["percent"],
@@ -4847,7 +4887,7 @@ def _build_copy_progress_payload() -> dict:
         "queue": copy_state.get("queue", []),
         "error": copy_state["error"],
         "logs": copy_state["logs"][-25:],
-    }
+    }, "copy")
 
 
 @app.get("/api/copy_progress")

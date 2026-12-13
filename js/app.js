@@ -48,6 +48,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const UPLOADABLE = ['Pendiente Subir', 'Error en subida', 'Subido Previamente', 'Cancelado'];
     const WORKING = ['Subiendo', 'Preparando', 'Enviando', 'Reintentando', 'Esperando', 'Cancelando'];
     const HEALTH_INTERVAL_MS = 10000;
+    // Estados por código (Fase 8): traducir solo al pintar.
+    const STATUS_CODE_LABELS = {
+        pending: 'Pendiente', uploading: 'Subiendo', downloading: 'Descargando',
+        copying: 'Copiando', completed: 'Completado', error: 'Error',
+        paused: 'Pausado', cancelled: 'Cancelado',
+    };
+    function statusLabel(item) {
+        if (item && item.status_code && STATUS_CODE_LABELS[item.status_code]) {
+            return STATUS_CODE_LABELS[item.status_code];
+        }
+        return (item && item.status) || 'Pendiente';
+    }
 
     // ----------------------------------------------------------------- Estado
     let telegramData = [];
@@ -2954,6 +2966,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const qChat = (qItem.chatId !== undefined) ? qItem.chatId : qItem.chat_id;
                 if (qChat !== undefined && qChat !== null) localItem.chatId = qChat;
                 localItem.status = qItem.status;
+                localItem.status_code = qItem.status_code;
                 localItem.percent = qItem.percent;
                 localItem.speed = qItem.speed;
                 localItem.eta = qItem.eta;

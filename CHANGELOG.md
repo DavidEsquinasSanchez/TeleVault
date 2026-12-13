@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.12.0] - 2026-12-13
+
+### Mejorado
+- **SSE resiliente:** reconexión con backoff exponencial (hasta 5
+  intentos) en los streams de progreso de descargas y copias, con
+  descarte de respuestas obsoletas por número de secuencia.
+- **Estados por código:** la API de progreso expone `status_code`
+  (`pending/uploading/downloading/copying/completed/error/paused/
+  cancelled`) y `seq`; el frontend traduce el código al pintar y el
+  campo textual `status` se mantiene por compatibilidad.
+
 ## [3.11.0] - 2026-12-13
 
 ### Añadido

@@ -25,7 +25,7 @@ class WindowsAutonomoTests(unittest.TestCase):
     def test_frozen_frontend_en_internal(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             (root / "_internal").mkdir()
             (root / "_internal" / "index.html").write_text("x", encoding="utf-8")
             base, data, frontend = resolve_dirs(

@@ -492,24 +492,54 @@ const TelegramAPI = {
 
     _openProgressStream(endpoint, onUpdate, onError) {
         if (typeof EventSource === 'undefined') return null;
-        try {
-            const sseUrl = `${API_BASE_URL}${endpoint}`;
-            const es = new EventSource(sseUrl, { withCredentials: true });
-            es.onmessage = (event) => {
+        let closed = false;
+        let attempt = 0;
+        let lastSeq = -1;
+        let current = null;
+        const handle = {
+            close() {
+                closed = true;
+                if (current) { try { current.close(); } catch (e) {} }
+            },
+        };
+        const connect = () => {
+            if (closed) return;
+            try {
+                current = new EventSource(`${API_BASE_URL}${endpoint}`,
+                    { withCredentials: true });
+            } catch (e) {
+                scheduleReconnect();
+                return;
+            }
+            current.onmessage = (event) => {
+                attempt = 0;
                 try {
                     const data = JSON.parse(event.data);
+                    // Descartar respuestas obsoletas por secuencia.
+                    if (typeof data.seq === 'number') {
+                        if (data.seq < lastSeq) return;
+                        lastSeq = data.seq;
+                    }
                     if (onUpdate) onUpdate(data);
-                } catch (e) {
-                    // Ignorar json malformado ocasional
+                } catch (e) {}
+            };
+            current.onerror = (err) => {
+                if (closed) return;
+                try { current.close(); } catch (e) {}
+                if (attempt >= 5) {
+                    if (onError) onError(err);
+                    return;
                 }
+                scheduleReconnect();
             };
-            es.onerror = (err) => {
-                if (onError) onError(err);
-            };
-            return es;
-        } catch (e) {
-            return null;
-        }
+        };
+        const scheduleReconnect = () => {
+            attempt++;
+            const delay = Math.min(1000 * (2 ** attempt), 15000);
+            setTimeout(connect, delay);
+        };
+        connect();
+        return handle;
     },
 
     // Cancela la descarga activa en curso

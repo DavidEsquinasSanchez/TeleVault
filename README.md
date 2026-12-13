@@ -1,237 +1,377 @@
 # 🚀 TeleVault
 
-> **Gestor integral de subidas multimedia, descargas masivas y organización en canales, grupos y foros de Telegram.**
+> **Gestor local de subidas, descargas y organización multimedia en canales, grupos y foros de Telegram.**
 
-![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.104%2B-009688?logo=fastapi&logoColor=white)
+![Versión](https://img.shields.io/badge/Versi%C3%B3n-3.9.0-blue)
+![Python](https://img.shields.io/badge/Python-3.10--3.13-blue?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)
 ![Telethon](https://img.shields.io/badge/Telethon-MTProto-2CA5E0?logo=telegram&logoColor=white)
-![Platform](https://img.shields.io/badge/Plataforma-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
-![License](https://img.shields.io/badge/Licencia-MIT-green)
+![Plataforma](https://img.shields.io/badge/Plataforma-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey)
+![Licencia](https://img.shields.io/badge/Licencia-MIT-green)
+
+TeleVault convierte tus canales y foros de Telegram en una biblioteca
+multimedia organizada: sube series, temporadas y películas con renombrado
+estandarizado y temas automáticos, descarga en bloque, copia entre canales
+y audita una carpeta local contra lo que ya hay en Telegram. Es una
+aplicación **local**: el servidor escucha solo en `http://127.0.0.1:3000`,
+tus credenciales y tu sesión viven en tu equipo, y el contenido viaja
+únicamente entre tu equipo y Telegram (más la comprobación de
+actualizaciones en GitHub).
 
 ---
 
-## 📑 Tabla de Contenidos
+## 📑 Tabla de contenidos
 
-1. [¿Qué es TeleVault?](#-qué-es-televault)
-2. [Características Principales](#-características-principales)
-3. [Requisitos Previos](#-requisitos-previos)
-4. [Instalación y Puesta en Marcha](#-instalación-y-puesta-en-marcha)
-5. [Guía de Configuración Inicial](#-guía-de-configuración-inicial)
-6. [Estructura del Proyecto](#-estructura-del-proyecto)
-7. [Tecnologías Utilizadas](#-tecnologías-utilizadas)
-8. [Roadmap (Próximas Mejoras)](#-roadmap-próximas-mejoras)
-9. [Licencia](#-licencia)
-
----
-
-## 💡 ¿Qué es TeleVault?
-
-**TeleVault** es una aplicación cliente-servidor diseñada para simplificar y automatizar por completo la transferencia de contenido multimedia (series, episodios, películas y vídeos) hacia y desde **Telegram**.
-
-Permite a cualquier usuario transformar Telegram en su propia nube personal organizada, gestionando subidas con control de series y temporadas, creando automáticamente temas en foros de Telegram, y facilitando descargas masivas en paralelo sin lidiar con interfaces complejas.
+1. [Características](#-características)
+2. [Requisitos](#-requisitos)
+3. [Instalación y puesta en marcha](#-instalación-y-puesta-en-marcha)
+4. [Configuración inicial](#-configuración-inicial)
+5. [Emparejar tu chat: `/pair`](#-emparejar-tu-chat-pair)
+6. [`.env` frente a `config.json`](#-env-frente-a-configjson)
+7. [Herramientas CLI](#-herramientas-cli)
+8. [Actualizaciones y firma de releases](#-actualizaciones-y-firma-de-releases)
+9. [FFmpeg e `imageio-ffmpeg`](#-ffmpeg-e-imageio-ffmpeg)
+10. [Límites, privacidad y derechos](#-límites-privacidad-y-derechos)
+11. [Estructura del proyecto](#-estructura-del-proyecto)
+12. [Desarrollo, tests y CI](#-desarrollo-tests-y-ci)
+13. [Seguridad](#-seguridad)
+14. [Roadmap](#-roadmap)
+15. [Licencia](#-licencia)
 
 ---
 
-## ✨ Características Principales
+## ✨ Características
 
-* 📤 **Subida Inteligente de Contenido Multimedia:**
-  * Organización automatizada por **Series**, **Temporadas** y **Películas**.
-  * Renombrado estandarizado y asignación de temas antes de la subida.
-  * Selector múltiple de archivos con vista previa en tabla interactiva.
-  * **Cola Multi-Destino por Lotes:** Permite encolar vídeos para diferentes canales o temas dentro de la misma lista (por ejemplo, capítulos de la Temporada 1 y Temporada 2 a la vez) y subirlos todos en un único proceso secuencial y ordenado.
-  * **Subidas 100% silenciosas (`silent=True`):** Envío automático sin alertas sonoras ni vibraciones para evitar avisos continuos durante subidas masivas de capítulos y partes.
-
-* 💬 **Integración Nativa con Foros y Temas de Telegram:**
-  * Detección y creación automática de temas (*topics*) dentro de supergrupos de Telegram.
-  * Selección ágil de categorías y destinos de publicación.
-
-* 📥 **Gestor de Descargas Masivas:**
-  * Cola de descarga concurrente con seguimiento en tiempo real.
-  * Indicadores de porcentaje de progreso, velocidad de transferencia (KB/s y MB/s) y estado por archivo.
-  * Descarga directa con soporte para archivos de gran tamaño (hasta 2 GB).
-
-* ⚙️ **Gestión Dinámica de Canales (`channels.json`):**
-  * Agrega, oculta o elimina canales y grupos de Telegram desde la propia aplicación sin reiniciar el servidor.
-  * **Verificación de permisos en vivo:** TeleVault comprueba que tu bot cuente con permisos de **Administrador** antes de registrar el canal.
-  * Persistencia local independiente de las credenciales de código.
-
-* 🔍 **Soporte y Autodetección de Canales Privados:**
-  * Solución nativa a las restricciones de Telegram para bots: detecta canales privados mediante actualizaciones recientes (`🔍 Detectar canales del bot`) o mediante enlaces directos a mensajes (`https://t.me/c/...`).
-
-* 🤖 **Asistente de Configuración del Bot Integrado:**
-  * Configura o actualiza el **Token de Telegram** (`@BotFather`) y tus claves opcionales `API_ID` / `API_HASH` desde una ventana modal en la propia app.
-  * Almacenamiento seguro y local en `backend/config.json`.
-
-* 📖 **Sistema de Guías Interactivas Integrado:**
-  * Tutoriales paso a paso desplegables dentro de la app para:
-    1. Crear un bot con `@BotFather` y obtener el Token.
-    2. Obtener `TG_API_ID` y `TG_API_HASH` en [my.telegram.org](https://my.telegram.org).
-    3. Añadir el bot a canales públicos o privados y asignar permisos de Administrador.
-
-* ⚡ **Streaming de Progreso en Tiempo Real (SSE):**
-  * Comunicación reactiva cliente-servidor mediante **Server-Sent Events** (`/api/progress/stream` y `/api/download_progress/stream`).
-  * Velocidad instantánea en MB/s, porcentaje y tiempo restante estimado (ETA) sin sobrecarga de peticiones HTTP de sondeo.
-
-* 🧩 **Fraccionamiento Inteligente de Archivos Pesados (> 1.95 GB):**
-  * División automática por bloques binarios preservando el formato original sin recodificar.
-  * Reensamblado transparente e íntegro durante la descarga.
-
-* 🌐 **Soporte Multilingüe (i18n) y Accesibilidad (a11y):**
-  * Interfaz bilingüe completa (**Español** e **Inglés**) con selector dinámico en caliente sin recargar.
-  * Atajos de teclado rápidos: `Alt+1` (Subidas), `Alt+2` (Descargas), `Alt+T` (Tema), `Alt+L` (Idioma), `Esc` (Cerrar ventanas).
-  * Foco visible y atributos ARIA para soporte con lectores de pantalla.
-
-* 🌓 **Diseño Moderno y Responsivo:**
-  * Modo oscuro y claro con paneles colapsables y redimensionables.
-  * Consola de **Log de Actividad** en vivo con filtros de eventos (Info, Éxito, Advertencia, Error).
-  * 🏷️ **Detección Dinámica de Versión y Rama:** La versión mostrada en el encabezado y en el modal "Acerca de" se resuelve dinámicamente desde Git (tags y ramas activas) o mediante el archivo raíz `VERSION`, garantizando que siempre refleje con precisión la versión en desarrollo o producción sin desajustes manuales.
+* 📤 **Subidas organizadas:** series, temporadas y películas con renombrado
+  estandarizado, asignación de temas y selector múltiple con vista previa.
+  Cola multi-destino por lotes (varios canales/temas en un solo proceso) y
+  envío silencioso (`silent=True`) para no inundar de avisos.
+* 💬 **Foros y temas:** detección y creación automática de *topics* en
+  supergrupos, y gestión dinámica de canales (`channels.json`) con
+  verificación en vivo de que el bot es administrador. Soporte de canales
+  privados mediante detección de actualizaciones o enlaces `t.me/c/…`.
+* 📥 **Descargas masivas** con progreso, velocidad y ETA en tiempo real
+  (Server-Sent Events), nombres saneados contra rutas maliciosas y destino
+  verificado dentro de la carpeta elegida.
+* 📋 **Copia entre canales** y **auditoría** de una carpeta local contra el
+  contenido de Telegram para preparar la cola de lo que falta.
+* 🧩 **Archivos grandes:** por encima de 1950 MiB se fragmentan en partes
+  binarias (sin recodificar) con manifiesto SHA-256 por parte y del archivo
+  completo; al descargar se verifica cada parte y el hash total antes de
+  unir. Los fragmentados antiguos sin manifiesto se marcan «sin verificar»,
+  nunca como verificados. Las subidas reanudables están vinculadas a la
+  identidad del archivo: si cambia entre intentos, se aborta.
+* 🤖 **Bot con propietario emparejado:** los comandos sensibles
+  (`/backup`, `/restore`, `/status`) solo responden al chat vinculado con
+  `/pair <código>`; nadie se convierte en propietario por escribir al bot.
+* ☁️ **Copia de la caché en tu chat privado** con el bot, con restauración
+  validada y confirmación local antes de reemplazar nada.
+* 🔐 **Secretos cifrados en reposo** en `config.json` (clave local separada),
+  token de API local fuera del DOM (cookie `HttpOnly`), logs con secretos
+  redactados y actualizador con releases firmadas (ver abajo).
+* 🌐 **Interfaz bilingüe** (español/inglés) sin frameworks, temas claro/oscuro,
+  atajos de teclado (`Alt+1`, `Alt+2`, `Alt+T`, `Alt+L`, `Esc`) y atributos
+  ARIA. La versión mostrada se resuelve desde Git o del archivo `VERSION`.
 
 ---
 
-## 📋 Requisitos Previos
+## 📋 Requisitos
 
-* **Python 3.10** o superior instalado en el sistema.
-* Un **bot de Telegram** (creado gratuitamente en 2 minutos mediante `@BotFather`).
-* Un navegador web moderno (Google Chrome, Microsoft Edge, Mozilla Firefox, Brave, etc.).
-* *(Opcional)* Claves personales `API_ID` y `API_HASH` de [my.telegram.org](https://my.telegram.org) para optimizar el ancho de banda.
-
----
-
-## 🚀 Instalación y Puesta en Marcha
-
-### Opción 1: En Windows con arranque automático (Recomendada)
-
-El proyecto incluye un script inteligente (`iniciar.bat`) que se encarga de todo: crea el entorno virtual, instala las dependencias si faltan, arranca el servidor backend y abre tu navegador web automáticamente.
-
-1. Clona el repositorio o descarga el código fuente:
-   ```bash
-   git clone https://github.com/DavidEsquinasSanchez/TeleVault.git
-   cd TeleVault
-   ```
-2. Haz doble clic en el archivo **`iniciar.bat`**.
-3. ¡Listo! La aplicación se iniciará automáticamente en `http://127.0.0.1:3000`.
+* **Python 3.10–3.13** (3.14 aún no está validado).
+* Un **bot de Telegram** creado con `@BotFather` y tus claves
+  `TG_API_ID` / `TG_API_HASH` de [my.telegram.org](https://my.telegram.org).
+  Las tres credenciales son necesarias para conectar; el token por sí solo
+  no basta.
+* Un navegador moderno. En Linux, el selector nativo de archivos/carpetas
+  puede requerir el paquete Tk de tu distribución.
+* No necesitas instalar FFmpeg en el sistema (ver
+  [FFmpeg e `imageio-ffmpeg`](#-ffmpeg-e-imageio-ffmpeg)).
 
 ---
 
-### Opción 2: Instalación manual (Windows / Linux / macOS)
+## 🚀 Instalación y puesta en marcha
 
-1. Clona el repositorio:
-   ```bash
-   git clone https://github.com/DavidEsquinasSanchez/TeleVault.git
-   cd TeleVault
-   ```
+### Windows (recomendado): `iniciar.bat`
 
-2. Crea y activa un entorno virtual de Python:
-   * **En Linux / macOS:**
-     ```bash
-     python3 -m venv .venv
-     source .venv/bin/activate
-     ```
-   * **En Windows (PowerShell / CMD):**
-     ```powershell
-     python -m venv .venv
-     .venv\Scripts\activate
-     ```
+```bash
+git clone https://github.com/DavidEsquinasSanchez/TeleVault.git
+cd TeleVault
+```
 
-3. Instala las dependencias necesarias:
-   ```bash
-   pip install --require-hashes -r requirements.lock
-   ```
+Haz doble clic en **`iniciar.bat`**: crea/repara el entorno virtual,
+instala las dependencias desde `requirements.lock` con verificación de
+hashes (y `cryptg` opcional si está disponible), arranca el servidor y te
+indica la URL. La aplicación queda en **`http://127.0.0.1:3000`**, accesible
+solo desde tu equipo. Cierra la ventana o pulsa `Ctrl+C` para detenerla.
 
-4. Ejecuta el servidor FastAPI con Python:
-   ```bash
-   python backend/main.py
-   ```
+### Manual (Windows / Linux / macOS)
 
-5. Abre en tu navegador la URL: **`http://127.0.0.1:3000`**.
+```bash
+git clone https://github.com/DavidEsquinasSanchez/TeleVault.git
+cd TeleVault
+python3 -m venv .venv            # Windows: python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install --require-hashes -r requirements.lock
+python backend/main.py
+```
 
----
-
-## 🔧 Guía de Configuración Inicial
-
-Al abrir TeleVault por primera vez, sigue estos sencillos pasos:
-
-1. **Configurar tu Bot de Telegram:**
-   * Pulsa en el botón superior **`🤖 Configurar Bot`**.
-   * Introduce el **HTTP API Token** obtenido en `@BotFather` (ej: `123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ`).
-   * *(Opcional)* Despliega las opciones avanzadas para ingresar tu `TG_API_ID` y `TG_API_HASH` de [my.telegram.org](https://my.telegram.org).
-   * Pulsa **Guardar y Conectar**.
-
-2. **Añadir el Bot a tus Canales:**
-   * Entra en tu canal o grupo de Telegram y añade a tu bot como **Administrador** con permisos para **Publicar mensajes** (y **Gestionar temas** si es un foro).
-
-3. **Vincular Canales en TeleVault:**
-   * En la barra lateral izquierda, pulsa el botón de la rueda **`⚙️`** (Gestión de Canales).
-   * **Para canales públicos:** Escribe el `@nombre_canal` o su enlace y pulsa **➕ Añadir**.
-   * **Para canales privados:** Envía cualquier mensaje de prueba en el canal (ej: *hola*) y pulsa **`🔍 Detectar canales del bot`**; TeleVault lo reconocerá al instante y lo añadirá con 1 clic.
-
-> 💡 **Nota:** Si en cualquier momento tienes dudas, pulsa el botón **`📖 Guía de Uso`** en la cabecera superior para consultar las instrucciones detalladas paso a paso con accesos directos.
+Y abre `http://127.0.0.1:3000`. El lock está versionado con versiones
+exactas y hashes SHA-256, así que todas las instalaciones son idénticas;
+`requirements.txt` guarda los rangos directos (ver
+[`docs/DESARROLLO.md`](docs/DESARROLLO.md)).
 
 ---
 
-## 📁 Estructura del Proyecto
+## 🔧 Configuración inicial
+
+1. **Configura el bot:** botón **`🤖 Configurar Bot`**, introduce el token de
+   `@BotFather` y, en opciones avanzadas, tu `TG_API_ID` y `TG_API_HASH`.
+   Pulsa **Guardar y Conectar**. Las credenciales quedan cifradas en
+   `backend/config.json`. La propia app incluye guías paso a paso
+   (**`📖 Guía de Uso`**).
+2. **Añade el bot como administrador** a tus canales/grupos, con permiso
+   para publicar mensajes y, si es un foro, gestionar temas.
+3. **Vincula los canales** desde la gestión de canales (`⚙️`): públicos por
+   `@nombre` o enlace; privados enviando un mensaje de prueba en el canal y
+   pulsando **`🔍 Detectar canales del bot`**.
+
+---
+
+## 🔑 Emparejar tu chat: `/pair`
+
+La copia de la caché en la nube y los comandos `/backup`, `/restore` y
+`/status` solo funcionan para el **chat propietario** vinculado. El
+emparejamiento es explícito y de un solo uso:
+
+1. En **Configurar Bot → Sincronización en la Nube**, pulsa
+   **Generar código de emparejamiento**.
+2. Envía a tu bot, en chat privado: `/pair <código>`.
+3. El código caduca a los **10 minutos**, sirve **una sola vez**, se guarda
+   hasheado y admite un número limitado de intentos. El propietario queda
+   fijo: desvincularlo solo se puede desde la interfaz local
+   (**Desvincular propietario**).
+
+Escribir al bot sin código no vincula nada, y los comandos sensibles de
+cualquier otro chat se rechazan y quedan registrados en el log.
+
+---
+
+## 🗂️ `.env` frente a `config.json`
+
+Hay dos vías de configuración y conviene no mezclarlas sin saber cuál manda:
+
+| | Interfaz → `backend/config.json` | Entorno / `.env` |
+|---|---|---|
+| Qué guarda | Token, API ID/hash (cifrados), propietario, preferencias | `TG_BOT_TOKEN`, `TG_API_ID`, `TG_API_HASH` |
+| Prioridad en la app | **Manda** si el valor está presente | Solo respaldo si `config.json` no lo tiene |
+| CLI (`login.py`, `resolver.py`) | No lo leen | Es su única fuente |
+
+Detalles:
+
+* El `.env` se busca primero en la raíz del proyecto y luego en `backend/`;
+  las variables ya presentes en el entorno del proceso tienen prioridad
+  sobre el archivo. Plantilla comentada en [`.env.example`](.env.example).
+* `config.json` cifra token y API hash con una clave local en
+  `backend/.secrets_key`: protege ambos archivos juntos, nunca los subas a
+  git (ya están en `.gitignore`) ni los compartas.
+* Si cambias credenciales en un sitio y no ves el efecto, probablemente la
+  otra vía tiene un valor que manda: revisa `config.json` primero.
+
+---
+
+## 🧰 Herramientas CLI
+
+Dos utilidades de diagnóstico en `backend/`, con `argparse` (`--help` en
+ambas). Comparten el cargador de `.env` y la lógica de sesión de
+`backend/cli_common.py`. Importarlas no conecta ni exige credenciales.
+
+> ⚠️ Ejecútalas con **TeleVault detenido**: comparten la sesión MTProto
+> (`backend/nigroserver_session.session`) y SQLite no admite dos procesos
+> a la vez. La sesión se pasa siempre como ruta absoluta y sus archivos
+> quedan con permisos `0600` en POSIX (en Windows manda la ACL de tu
+> carpeta de usuario). Las credenciales solo vienen del entorno/`.env`,
+> nunca de argumentos.
+
+```bash
+# Comprobar que las credenciales del .env conectan (muestra el @bot)
+python backend/login.py
+
+# Resolver el ID numérico (-100…) de un canal/grupo privado.
+# Recomendado por variable: el argumento puede quedar en el historial.
+TG_INVITE_LINK='https://t.me/+…' python backend/resolver.py
+python backend/resolver.py 'https://t.me/joinchat/…'   # también vale
+
+# Opciones comunes
+python backend/login.py --env-file ruta/al/.env --session ruta/a/otra_sesion
+```
+
+`resolver.py` acepta enlaces `t.me/+…`, `t.me/joinchat/…` o el hash a secas
+como argumento o en `TG_INVITE_LINK` (el argumento tiene prioridad). El
+enlace es un secreto de acceso: nunca se imprime, ni siquiera en errores.
+Si el bot aún no es miembro, lo indica sin inventar un ID: añádelo al
+canal/grupo y repite. Códigos de salida: `0` correcto, `2` error de
+configuración/uso, `1` error de conexión, `130` cancelado.
+
+---
+
+## 🔄 Actualizaciones y firma de releases
+
+La instalación automática solo acepta releases **firmadas con Ed25519**:
+cada release publica `TeleVault-vX.Y.Z.zip`, `manifest.json` (versión,
+SHA-256 y tamaño del zip) y `manifest.json.sig`. TeleVault construye las
+URL internamente desde el repositorio oficial, verifica la firma contra
+`backend/release_public_key.pem`, rechaza downgrades y prereleases sobre
+versiones estables, extrae a staging validando rutas (Zip Slip), symlinks
+y límites, e instala de forma transaccional con rollback sin tocar tus
+datos (config, canales, sesiones, `.env`…). Con trabajos en curso, la
+instalación se rechaza hasta que terminen. Procedimiento completo de
+custodia de la clave y firma en [`docs/FIRMA_RELEASES.md`](docs/FIRMA_RELEASES.md).
+
+> **Estado en la 3.9.0:** esta versión ya incluye la clave pública en
+> `backend/release_public_key.pem`. Quien actualice desde una versión
+> anterior debe hacerlo manualmente una última vez (su versión instalada
+> aún no puede verificar firmas); a partir de la 3.9.0, las releases
+> firmadas podrán instalarse automáticamente.
+
+---
+
+## 🎞️ FFmpeg e `imageio-ffmpeg`
+
+`imageio-ffmpeg` está en las dependencias (y por tanto en el lock): es un
+paquete que distribuye un binario de FFmpeg listo para usar desde Python.
+**En la 3.9.0 TeleVault todavía no lo invoca**: no transcodifica vídeos ni
+genera miniaturas, y no necesitas instalar FFmpeg en tu sistema. La
+fragmentación de archivos grandes es binaria (corta por bytes, sin
+recodificar), así que el formato original se preserva tal cual y las
+partes sueltas no son reproducibles por separado: se unen al descargar.
+La integración con FFmpeg (transcodificación y miniaturas) sigue en el
+roadmap; la dependencia ya está fijada para cuando llegue.
+
+---
+
+## ⚖️ Límites, privacidad y derechos
+
+* **Solo local:** el servidor escucha en `127.0.0.1:3000` y rechaza otros
+  `Host`/`Origin`. No lo expongas a internet ni a tu red con port
+  forwarding o proxies: no está pensado como servicio multiusuario.
+* **Tus datos:** credenciales, sesión, caché de canales/temas, logs y
+  rutas locales viven en tu equipo (`backend/`, ignorado por git). El
+  contenido y los metadatos que subas van a Telegram según sus términos; la
+  copia de caché en la nube va a tu chat privado con el bot si lo vinculas.
+  La única otra salida de red es la comprobación de actualizaciones en
+  GitHub. Los logs y la caché contienen títulos y rutas: trátalos como
+  datos personales y redacta secretos antes de compartirlos al pedir ayuda.
+* **Límites de Telegram:** el bot debe ser administrador del destino;
+  Telegram impone sus propios límites de tamaño (por eso el corte a
+  1950 MiB), ritmo y `FloodWait`, y puede restringir bots o cuentas que
+  abusen. TeleVault reintenta y respeta esperas, pero no puede saltarse
+  esos límites ni garantiza disponibilidad o permanencia del contenido en
+  Telegram: no es tu única copia de seguridad.
+* **Derechos:** usa TeleVault solo con contenido propio o sobre el que
+  tengas derechos/permiso, y solo en canales y grupos a los que tengas
+  acceso legítimo. No es una herramienta para eludir controles de acceso,
+  DRM o medidas técnicas de protección, ni para redistribuir contenido
+  ajeno. Cumplir los términos de Telegram y la legislación aplicable es
+  responsabilidad de quien lo usa.
+
+---
+
+## 📁 Estructura del proyecto
 
 ```text
 TeleVault/
 ├── backend/
-│   ├── main.py              # API REST (FastAPI), SSE streaming y cliente Telegram
-│   ├── parallel_upload.py   # Subida paralela por bloques MTProto y control de reintentos
-│   ├── channels.json        # Almacenamiento local de canales registrados (ignorado en git)
-│   └── config.json          # Almacenamiento local de configuración del bot (ignorado en git)
-├── css/
-│   └── styles.css           # Estilos de la aplicación, temas claro/oscuro, tablas y accesibilidad
+│   ├── main.py               # API FastAPI, SSE y cliente Telegram (app local)
+│   ├── audit.py              # Auditoría carpeta local ↔ Telegram
+│   ├── multipart.py          # Manifiesto SHA-256 de archivos fragmentados
+│   ├── parallel_upload.py    # Subida paralela MTProto reanudable
+│   ├── secrets_store.py      # Secretos cifrados en reposo (config.json)
+│   ├── security_utils.py     # Emparejamiento /pair, saneado de descargas
+│   ├── updater.py            # Actualizador firmado y transaccional
+│   ├── cli_common.py         # .env, credenciales y sesión para las CLI
+│   ├── login.py              # CLI: comprobar conexión del bot
+│   ├── resolver.py           # CLI: enlace de invitación → ID -100…
+│   └── release_public_key.pem  # Clave pública de releases (pendiente, ver arriba)
+├── css/styles.css            # Temas claro/oscuro y accesibilidad
 ├── js/
-│   ├── i18n.js              # Sistema de internacionalización bilingüe (Español / Inglés)
-│   ├── app.js               # Lógica del frontend, atajos de teclado, subidas y descargas
-│   └── telegram.js          # Capa de comunicación HTTP y SSE con la API local
-├── index.html               # Interfaz gráfica principal de TeleVault
-├── iniciar.bat              # Script de inicio rápido de un solo clic para Windows
-└── README.md                # Documentación del proyecto
+│   ├── app.js                # Lógica del frontend
+│   ├── telegram.js           # Cliente HTTP/SSE de la API local
+│   └── i18n.js               # Español / inglés
+├── docs/
+│   ├── DESARROLLO.md         # Tests, CI y regenerar el lock
+│   └── FIRMA_RELEASES.md     # Claves Ed25519 y firma de releases
+├── tests/                    # Suite unittest (sin Telegram ni red)
+├── tools/
+│   ├── check_lock.py         # Verifica que el lock corresponde a requirements.txt
+│   └── sign_release.py       # Generar claves y firmar releases (local)
+├── .github/                  # CI (Windows/Linux × Python 3.10–3.13) y Dependabot
+├── index.html                # Interfaz principal
+├── iniciar.bat               # Arranque en Windows (venv + lock + servidor)
+├── actualizar.bat            # Lanzador del actualizador en Windows
+├── requirements.txt          # Dependencias directas (rangos acotados)
+├── requirements.lock         # Versiones exactas con hashes (versionado)
+├── requirements-optional.txt # cryptg opcional (acelera el cifrado)
+├── pyproject.toml            # Python soportado, dependencias y ruff
+├── .env.example              # Plantilla de variables de entorno
+├── VERSION                   # Versión actual
+├── CHANGELOG.md              # Historial de cambios
+├── GUIA_GIT.md               # Flujo de ramas, commits y releases
+├── SECURITY.md               # Política de seguridad y reporte privado
+├── LICENSE                   # MIT
+└── README.md
 ```
 
----
-
-## 🛠️ Tecnologías Utilizadas
-
-* **Backend:**
-  * [Python 3.10+](https://www.python.org/)
-  * [FastAPI](https://fastapi.tiangolo.com/) - Framework web moderno, asíncrono y de alto rendimiento.
-  * [Uvicorn](https://www.uvicorn.org/) - Servidor ASGI ultrarrápido.
-  * [Telethon](https://github.com/LonamiWebs/Telethon) - Cliente nativo MTProto para transferencias masivas y gestión de canales.
-  * [Telegram Bot API](https://core.telegram.org/bots/api) - Consultas de metadatos, verificación de miembros y autodetección.
-
-* **Frontend:**
-  * HTML5 semántico y CSS3 moderno (Flexbox, CSS Grid, variables CSS para modo oscuro).
-  * JavaScript ES6+ modular sin dependencias pesadas ni frameworks de compilación externa.
+Los datos en tiempo de ejecución (`backend/config.json`, `channels.json`,
+`topics_cache.json`, `*.session`, `.secrets_key`, `.api_token`, logs y
+temporales) se crean junto al código, están en `.gitignore` y nunca deben
+subirse al repositorio.
 
 ---
 
-## 🗺️ Roadmap (Próximas Mejoras)
+## 🧪 Desarrollo, tests y CI
 
-* [ ] Integración con **FFmpeg** para transcodificación automática de vídeos a formatos compatibles antes de la subida.
-* [ ] Generación automática de miniaturas (*thumbnails*) personalizadas a partir de fotogramas del vídeo.
-* [ ] Planificador (*Scheduler*) de subidas automáticas por fecha y franja horaria.
-* [ ] Soporte para pausar y reanudar descargas individuales.
-* [ ] Métricas estadísticas de cuota de almacenamiento y ancho de banda transferido.
-
----
-
-## 🧪 Desarrollo y tests
-
-La suite de tests no necesita Telegram ni red:
+La suite no necesita Telegram ni red (lógica pura, claves y directorios
+temporales, clientes dobles para las CLI):
 
 ```bash
 pip install --require-hashes -r requirements.lock
 python -m unittest discover -s tests -v
+python -m compileall -q backend tools tests
 ```
 
-CI (GitHub Actions) valida Windows/Linux con Python 3.10-3.13 en cada push
-y PR. Las dependencias se instalan desde `requirements.lock` versionado con
-hashes; cómo regenerarlo y el resto de detalles están en
-[`docs/DESARROLLO.md`](docs/DESARROLLO.md).
+CI (GitHub Actions) valida en cada push a `main` y en cada PR: matriz
+**Windows/Linux × Python 3.10–3.13**, instalación desde el lock con
+hashes, sintaxis Python y JavaScript (`node --check`), ruff con reglas
+básicas y la suite unittest completa. Dependabot propone semanalmente
+actualizaciones de pip y de GitHub Actions. Cómo regenerar el lock y el
+resto de detalles: [`docs/DESARROLLO.md`](docs/DESARROLLO.md). Flujo de
+ramas y releases: [`GUIA_GIT.md`](GUIA_GIT.md).
+
+---
+
+## 🛡️ Seguridad
+
+Resumen: propietario por emparejamiento de un solo uso, secretos cifrados
+en reposo y redactados en logs, token de API local fuera del DOM, descargas
+saneadas, restauración de caché validada y actualizador firmado. Cómo
+reportar vulnerabilidades en privado, qué proteger y cómo rotar secretos:
+[`SECURITY.md`](SECURITY.md).
+
+---
+
+## 🗺️ Roadmap
+
+* [ ] Publicar la clave pública de releases y activar la actualización
+  automática firmada.
+* [ ] Integración con FFmpeg (vía `imageio-ffmpeg`): transcodificación a
+  formatos compatibles y miniaturas desde fotogramas.
+* [ ] Planificador de subidas por fecha y franja horaria.
+* [ ] Pausar y reanudar descargas individuales.
+* [ ] Métricas de cuota y ancho de banda transferido.
 
 ---
 
 ## 📄 Licencia
 
-Este proyecto se distribuye bajo la licencia **MIT**. Consulta el archivo `LICENSE` para más información.
+Este proyecto se distribuye bajo la licencia **MIT**. Consulta el archivo
+[`LICENSE`](LICENSE) para más información.

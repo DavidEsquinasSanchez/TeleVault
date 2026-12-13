@@ -1,9 +1,7 @@
 """Tests del parser de episodios y del matching de auditoria (backend/audit.py).
 
-El falso positivo 1x1 dentro de 1x10 esta documentado como expectedFailure:
-la correccion completa de auditoria es la Fase 5; cuando se corrija, estos
-tests empezaran a pasar y unittest avisara de "unexpected success", momento
-de quitar el decorador.
+Fase 5: los falsos positivos 1x1 en 1x10 y cap 1 en cap 10 estan corregidos
+(limites numericos exactos); ver tambien tests/test_audit_phase5.py.
 """
 import sys
 import unittest
@@ -98,16 +96,13 @@ class FindTelegramMatchTests(unittest.TestCase):
         self.assertIsNone(match)
         self.assertEqual(suggestion["topic_name"], "Mi Serie - Temporada 1")
 
-    @unittest.expectedFailure
     def test_1x1_no_debe_coincidir_con_1x10(self):
-        # Falso positivo conocido (Fase 5): la subcadena "1x1" esta dentro
-        # de "1x10" y el episodio 1 se marca como ya subido sin estarlo.
+        # La subcadena "1x1" esta dentro de "1x10": no debe coincidir.
         index = _forum_index("Mi Serie - Temporada 1", ["Mi Serie 1x10.mp4"])
         info = parse_media_filename("Mi Serie S01E01.mkv")
         exists, _, _ = find_telegram_match(info, 1000, index)
         self.assertFalse(exists)
 
-    @unittest.expectedFailure
     def test_cap_1_no_debe_coincidir_con_cap_10(self):
         index = _forum_index("Mi Serie - Temporada 1", ["Mi Serie Cap 10.mp4"])
         info = parse_media_filename("Mi Serie S01E01.mkv")

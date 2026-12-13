@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.9.0] - 2026-12-13
+
+Fase 5 del plan de corrección P0/P1: fiabilidad de uso diario
+(auditoría, trabajos/concurrencia/persistencia y arreglos rápidos).
+
+### Añadido
+- **Auditoría con confianza:** niveles exacto/probable/dudoso con
+  puntuación y motivos; los dudosos quedan en revisión manual y no se
+  preseleccionan. Informe de errores y omisiones (permisos, ocultos,
+  symlinks, archivos pequeños, extensiones) en vez de presentar una
+  auditoría parcial como completa.
+- **Persistencia JSON robusta** (`backend/persistence.py`): locks por
+  archivo, escritura atómica con fsync, backups rotados y cuarentena de
+  JSON corrupto con recuperación desde backup.
+- **Descargas reanudables por partes:** las partes completas se conservan
+  en `.televault-parts/` y se reutilizan tras verificar tamaño/hash.
+- `LICENSE` (MIT) y `SECURITY.md`.
+- **Clave pública de firma de releases** (`backend/release_public_key.pem`):
+  a partir de esta versión, las releases firmadas podrán instalarse
+  automáticamente; actualizar a la 3.9.0 desde versiones anteriores sigue
+  siendo manual.
+- CLI `backend/login.py` y `backend/resolver.py` con argparse y sesión
+  absoluta protegida; ya no conectan al importarse.
+
+### Corregido
+- Falso positivo de auditoría: `1x1` ya no coincide con `1x10` ni
+  `cap 1` con `cap 10` (límites numéricos exactos). Comparación de
+  tamaño, destino sugerido por mejor puntuación, episodios dobles,
+  títulos que son años y estructura Serie/Temporada/archivo.
+- Doble subida del mismo archivo: reserva atómica por fileId, límite de
+  subidas concurrentes y cancelación cooperativa también en extracción.
+- Registro central de tareas y cierre ordenado completo (copia,
+  auditoría, backfill y backups cloud incluidos); límites de colas,
+  selección y espacio en disco; Bot API y unión de archivos fuera del
+  event loop.
+- Orden de temas persistente, detección de duplicados real al encolar,
+  deduplicación de selección, descargas emparejadas por ID+tema,
+  atajo Alt+U/Ctrl+O, vídeos del tema General visibles y sin canales
+  por defecto del autor en instalaciones nuevas.
+- README y guía Git al día (estructura, FFmpeg, .env, límites,
+  privacidad y firma de releases).
+
+
 ## [3.8.1] - 2026-12-13
 
 Fase 4 del plan de corrección P0/P1: red de seguridad (tests, CI y

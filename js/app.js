@@ -382,11 +382,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (btnToggleLang) btnToggleLang.click();
                 e.preventDefault();
             }
-            // Alt + U / Ctrl + O: Abrir selector de archivos
-            else if ((e.altKey && (e.key === 'u' || e.key === 'U')) || (e.ctrlKey && (e.key === 'o' || e.key === 'O'))) {
-                if (currentTab === 'uploads' && btnElegirArchivos && !btnElegirArchivos.disabled) {
-                    btnElegirArchivos.click();
+            // Alt + U / Ctrl + O: Abrir selector de archivos (btnSeleccionar)
+            else if ((e.altKey && !e.ctrlKey && !e.metaKey && (e.key || '').toLowerCase() === 'u') ||
+                     (e.ctrlKey && !e.altKey && !e.metaKey && (e.key || '').toLowerCase() === 'o')) {
+                if (currentTab === 'uploads' && btnSeleccionar && !btnSeleccionar.disabled) {
                     e.preventDefault();
+                    btnSeleccionar.click();
                 }
             }
         });
@@ -716,7 +717,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const serverOrder = await window.TelegramAPI.getSidebarOrder();
             if (serverOrder && typeof serverOrder === 'object') {
-                if (serverOrder.topics) delete serverOrder.topics;
+                // Conservar también el orden de temas (topics), no solo canales
                 localStorage.setItem('televault_sidebar_order', JSON.stringify(serverOrder));
             }
         } catch (_) {}
@@ -746,9 +747,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const raw = localStorage.getItem('televault_sidebar_order');
             if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && parsed.topics) delete parsed.topics;
-                return parsed;
+                return JSON.parse(raw);
             }
         } catch (_) {}
         return null;
@@ -763,6 +762,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const hasA = chMap.has(String(a.id));
                 const hasB = chMap.has(String(b.id));
                 if (hasA && hasB) return chMap.get(String(a.id)) - chMap.get(String(b.id));
+                if (hasA) return -1;
+                if (hasB) return 1;
                 return naturalCompare(a.nombre || '', b.nombre || '');
             });
         } else {
@@ -775,7 +776,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 grupo.sort_dir = 'asc';
             }
             if (grupo.tieneTemas && grupo.temas) {
-                if (grupo.sort_dir === 'desc') {
+                const topicOrder = (order && order.topics && Array.isArray(order.topics[String(grupo.id)]))
+                    ? order.topics[String(grupo.id)] : null;
+                if (topicOrder && topicOrder.length > 0) {
+                    // Orden manual de temas guardado: manda sobre A-Z/Z-A; los temas
+                    // nuevos (no guardados) van después en orden natural/sort_dir.
+                    const posMap = new Map(topicOrder.map((id, idx) => [String(id), idx]));
+                    grupo.temas.sort((a, b) => {
+                        const hasA = posMap.has(String(a.id));
+                        const hasB = posMap.has(String(b.id));
+                        if (hasA && hasB) return posMap.get(String(a.id)) - posMap.get(String(b.id));
+                        if (hasA) return -1;
+                        if (hasB) return 1;
+                        return grupo.sort_dir === 'desc'
+                            ? naturalCompare(b.nombre || '', a.nombre || '')
+                            : naturalCompare(a.nombre || '', b.nombre || '');
+                    });
+                } else if (grupo.sort_dir === 'desc') {
                     grupo.temas.sort((a, b) => naturalCompare(b.nombre || '', a.nombre || ''));
                 } else {
                     grupo.temas.sort((a, b) => naturalCompare(a.nombre || '', b.nombre || ''));
@@ -814,13 +831,31 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderCategoriaOptions();
     }
 
-    function moveTopic(groupId, fromIdx, dir) {
+    function isGeneralTopic(tema) {
+        return !!tema && (String(tema.id) === '1' || (tema.nombre || '').trim().toLowerCase() === 'general');
+    }
+
+    // Temas visibles en el sidebar: todos, salvo un "General" vacío. Si General
+    // tiene vídeos deben verse (y poder descargarse), no quedar ocultos.
+    function visibleSidebarTopics(grupo) {
+        return (grupo && grupo.temas ? grupo.temas : []).filter(
+            t => !isGeneralTopic(t) || (Array.isArray(t.videos) && t.videos.length > 0)
+        );
+    }
+
+    // Mueve un tema entre los visibles (los índices de la lista filtrada no
+    // coinciden con grupo.temas si hay un General vacío oculto).
+    function moveTopic(groupId, topicId, dir) {
         const grupo = telegramData.find(g => String(g.id) === String(groupId));
         if (!grupo || !grupo.temas) return;
-        const toIdx = fromIdx + dir;
-        if (toIdx < 0 || toIdx >= grupo.temas.length) return;
-        const item = grupo.temas.splice(fromIdx, 1)[0];
-        grupo.temas.splice(toIdx, 0, item);
+        const visibles = visibleSidebarTopics(grupo);
+        const vIdx = visibles.findIndex(t => String(t.id) === String(topicId));
+        const target = visibles[vIdx + dir];
+        if (vIdx < 0 || !target) return;
+        const fromIdx = grupo.temas.indexOf(visibles[vIdx]);
+        const toIdx = grupo.temas.indexOf(target);
+        grupo.temas.splice(fromIdx, 1);
+        grupo.temas.splice(toIdx, 0, visibles[vIdx]);
         renderSidebar();
         if (categoriaSelect.value === String(groupId)) {
             populateSubcategorias(grupo);
@@ -883,25 +918,46 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (g.sort_dir) {
                 orderData.video_sort[String(g.id)] = g.sort_dir;
             }
+            if (g.tieneTemas && Array.isArray(g.temas)) {
+                // Persistir el orden manual de temas de este canal/grupo
+                orderData.topics[String(g.id)] = g.temas.map(t => String(t.id));
+            }
             if (!g.tieneTemas && Array.isArray(g.videos)) {
                 orderData.direct_videos[String(g.id)] = g.videos.slice();
             }
         });
+        const ok = await window.TelegramAPI.saveSidebarOrder(orderData);
+        if (!ok) {
+            // Sin confirmación de la API no se anuncia éxito ni se persiste en
+            // local: el orden queda solo en pantalla hasta reintentarlo.
+            const failMsg = window.TeleVaultI18n ?
+                window.TeleVaultI18n.t('sidebar.order_save_failed', 'No se pudo guardar el orden de canales y temas en el servidor. Vuelve a intentarlo.') :
+                'No se pudo guardar el orden de canales y temas en el servidor. Vuelve a intentarlo.';
+            addLog(failMsg, 'error');
+            return false;
+        }
         try {
             localStorage.setItem('televault_sidebar_order', JSON.stringify(orderData));
         } catch (_) {}
-        const ok = await window.TelegramAPI.saveSidebarOrder(orderData);
-        const msg = window.TeleVaultI18n ? 
-            window.TeleVaultI18n.t('sidebar.order_saved', 'Orden de canales y temas guardado correctamente.') : 
+        const msg = window.TeleVaultI18n ?
+            window.TeleVaultI18n.t('sidebar.order_saved', 'Orden de canales y temas guardado correctamente.') :
             'Orden de canales y temas guardado correctamente.';
-        addLog(msg, ok ? 'success' : 'info');
+        addLog(msg, 'success');
+        return true;
     }
 
     async function handleResetSidebarOrder() {
+        const ok = await window.TelegramAPI.resetSidebarOrder();
+        if (!ok) {
+            const failMsg = window.TeleVaultI18n ?
+                window.TeleVaultI18n.t('sidebar.order_save_failed', 'No se pudo guardar el orden de canales y temas en el servidor. Vuelve a intentarlo.') :
+                'No se pudo guardar el orden de canales y temas en el servidor. Vuelve a intentarlo.';
+            addLog(failMsg, 'error');
+            return;
+        }
         try {
             localStorage.removeItem('televault_sidebar_order');
         } catch (_) {}
-        await window.TelegramAPI.resetSidebarOrder();
         telegramData.sort((a, b) => naturalCompare(a.nombre || '', b.nombre || ''));
         telegramData.forEach(g => {
             g.sort_dir = 'asc';
@@ -922,6 +978,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Pinta los datos y conserva lo que el usuario tenía seleccionado en el formulario
     function applyGroupsData(data) {
         telegramData = applySidebarOrdering(data);
+        if (window.TelegramAPI && window.TelegramAPI.setCatalog) {
+            window.TelegramAPI.setCatalog(telegramData);
+        }
+        refreshQueuedDuplicateStatuses();
         renderSidebar();
 
         const prevCat = categoriaSelect.value;
@@ -1165,10 +1225,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
             });
 
-            // Filtrar temas para no mostrar "General" ni id 1
-            const temasFiltrados = (grupo.temas || []).filter(
-                t => String(t.id) !== '1' && t.nombre.trim().toLowerCase() !== 'general'
-            );
+            // "General" solo se oculta si está vacío; con vídeos debe mostrarse
+            const temasFiltrados = visibleSidebarTopics(grupo);
 
             if (grupo.tieneTemas && temasFiltrados.length > 0) {
                 const sublist = document.createElement('ul');
@@ -1181,8 +1239,34 @@ document.addEventListener('DOMContentLoaded', async () => {
                     // Vídeos del tema, ordenados por número de capítulo / parte
                     const videos = (tema.videos || []).slice().sort(compareTransformedTitles);
 
-                    if (videos.length === 0) {
+                    if (videos.length === 0 && !isReorderMode) {
                         subItem.textContent = tema.nombre;
+                    } else if (videos.length === 0) {
+                        // Tema vacío en modo organizar: también debe poder moverse
+                        const emptyRow = document.createElement('div');
+                        emptyRow.className = 'subfolder-row';
+                        const emptyName = document.createElement('span');
+                        emptyName.className = 'subfolder-name';
+                        emptyName.textContent = tema.nombre;
+                        const emptyActions = document.createElement('div');
+                        emptyActions.className = 'subfolder-order-actions';
+                        const btnUpEmpty = document.createElement('button');
+                        btnUpEmpty.type = 'button';
+                        btnUpEmpty.className = 'btn-move-arrow';
+                        btnUpEmpty.title = window.TeleVaultI18n ? window.TeleVaultI18n.t('sidebar.move_up', 'Subir posición') : 'Subir posición';
+                        btnUpEmpty.innerHTML = SVG.chevronUp;
+                        btnUpEmpty.disabled = (tIdx === 0);
+                        btnUpEmpty.addEventListener('click', (e) => { e.stopPropagation(); moveTopic(grupo.id, tema.id, -1); });
+                        const btnDownEmpty = document.createElement('button');
+                        btnDownEmpty.type = 'button';
+                        btnDownEmpty.className = 'btn-move-arrow';
+                        btnDownEmpty.title = window.TeleVaultI18n ? window.TeleVaultI18n.t('sidebar.move_down', 'Bajar posición') : 'Bajar posición';
+                        btnDownEmpty.innerHTML = SVG.chevronDown;
+                        btnDownEmpty.disabled = (tIdx === temasFiltrados.length - 1);
+                        btnDownEmpty.addEventListener('click', (e) => { e.stopPropagation(); moveTopic(grupo.id, tema.id, 1); });
+                        emptyActions.append(btnUpEmpty, btnDownEmpty);
+                        emptyRow.append(emptyName, emptyActions);
+                        subItem.appendChild(emptyRow);
                     } else {
                         const key = `${grupo.id}:${tema.id}`;
                         subItem.classList.add('subfolder-collapsible');
@@ -1227,7 +1311,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             btnUp.disabled = (tIdx === 0);
                             btnUp.addEventListener('click', (e) => {
                                 e.stopPropagation();
-                                moveTopic(grupo.id, tIdx, -1);
+                                moveTopic(grupo.id, tema.id, -1);
                             });
 
                             const btnDown = document.createElement('button');
@@ -1238,7 +1322,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             btnDown.disabled = (tIdx === temasFiltrados.length - 1);
                             btnDown.addEventListener('click', (e) => {
                                 e.stopPropagation();
-                                moveTopic(grupo.id, tIdx, 1);
+                                moveTopic(grupo.id, tema.id, 1);
                             });
 
                             topicActions.append(btnUp, btnDown);
@@ -1248,7 +1332,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             subItem.addEventListener('dragstart', (e) => {
                                 if (!isReorderMode) return;
                                 e.stopPropagation();
-                                draggedItem = { type: 'topic', groupId: String(grupo.id), topicId: String(tema.id), index: tIdx };
+                                draggedItem = { type: 'topic', groupId: String(grupo.id), topicId: String(tema.id) };
                                 e.dataTransfer.setData('text/plain', JSON.stringify(draggedItem));
                                 e.dataTransfer.effectAllowed = 'move';
                                 subItem.classList.add('dragging');
@@ -1287,14 +1371,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 e.preventDefault();
                                 e.stopPropagation();
                                 subItem.classList.remove('drag-over-top', 'drag-over-bottom');
-                                const fromIdx = draggedItem.index;
+                                const draggedTopic = (grupo.temas || []).find(t => String(t.id) === draggedItem.topicId);
+                                const fromIdx = draggedTopic ? grupo.temas.indexOf(draggedTopic) : -1;
                                 const rect = subItem.getBoundingClientRect();
                                 const isTop = e.clientY < (rect.top + rect.height / 2);
-                                let toIdx = isTop ? tIdx : tIdx + 1;
-                                if (fromIdx < toIdx) toIdx--;
-                                if (fromIdx !== toIdx) {
-                                    const item = grupo.temas.splice(fromIdx, 1)[0];
-                                    grupo.temas.splice(toIdx, 0, item);
+                                if (draggedTopic && draggedTopic !== tema && fromIdx >= 0) {
+                                    grupo.temas.splice(fromIdx, 1);
+                                    let toIdx = grupo.temas.indexOf(tema) + (isTop ? 0 : 1);
+                                    grupo.temas.splice(toIdx, 0, draggedTopic);
                                     renderSidebar();
                                     if (categoriaSelect.value === String(grupo.id)) {
                                         populateSubcategorias(grupo);
@@ -2231,6 +2315,36 @@ document.addEventListener('DOMContentLoaded', async () => {
         return filename.replace(/\.\d{3,4}$/, '');
     }
 
+    function normalizeTopicId(topicId) {
+        if (topicId === null || topicId === undefined) return null;
+        const v = String(topicId).trim();
+        return (v === '' || v === 'null') ? null : v;
+    }
+
+    // Una descarga ya en lista es la misma solo si coinciden canal, tema y nombre:
+    // el mismo vídeo en otro tema es otra descarga distinta.
+    function findExistingDownload(chatId, topicId, baseName) {
+        const wantedTopic = normalizeTopicId(topicId);
+        return downloadsList.find(it =>
+            String(it.chatId) === String(chatId) &&
+            normalizeTopicId(it.topicId) === wantedTopic &&
+            (it.name || '').toLowerCase() === String(baseName || '').toLowerCase()
+        );
+    }
+
+    // Emparejado progreso<->lista por ID + tema (y canal si viene), nunca por
+    // nombre: dos temas pueden tener vídeos homónimos y no deben cruzarse.
+    // Si el backend aún no devuelve tema, el ID único sigue siendo la clave.
+    function downloadProgressMatches(qItem, localItem) {
+        if (!qItem || !localItem || !qItem.id || !localItem.id) return false;
+        if (String(qItem.id) !== String(localItem.id)) return false;
+        const qTopic = ('topicId' in qItem) ? qItem.topicId : qItem.topic_id;
+        if (qTopic !== undefined && normalizeTopicId(qTopic) !== normalizeTopicId(localItem.topicId)) return false;
+        const qChat = (qItem.chatId !== undefined) ? qItem.chatId : qItem.chat_id;
+        if (qChat !== undefined && qChat !== null && String(qChat) !== String(localItem.chatId)) return false;
+        return true;
+    }
+
     async function promptAndAddVideoToDownloadList(chatId, topicId, videoName, switchTabToDownloads = true) {
         if (!videoName || isDownloading) return;
         const baseName = getCleanVideoBaseName(videoName);
@@ -2277,7 +2391,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
         }
 
-        const existing = downloadsList.find(it => String(it.chatId) === String(chatId) && it.name.toLowerCase() === baseName.toLowerCase());
+        const existing = findExistingDownload(chatId, topicId, baseName);
         if (existing) {
             existing.dest = folder;
             existing.checked = true;
@@ -2377,7 +2491,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
 
             const normalizedTopicId = isChannelDownload ? null : topicId;
-            const existing = downloadsList.find(it => String(it.chatId) === String(chatId) && it.name.toLowerCase() === baseName.toLowerCase());
+            const existing = findExistingDownload(chatId, normalizedTopicId, baseName);
             if (existing) {
                 existing.dest = folder;
                 existing.checked = true;
@@ -2761,31 +2875,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     function applyDownloadProgressData(prog) {
         if (!prog) return;
 
-        if (prog.queue && Array.isArray(prog.queue)) {
-            prog.queue.forEach(qItem => {
-                const localItem = downloadsList.find(it => 
-                    (qItem.id && it.id === qItem.id) ||
-                    (qItem.original_name && it.name && it.name.toLowerCase() === qItem.original_name.toLowerCase()) ||
-                    (it.name && qItem.name && it.name.toLowerCase() === qItem.name.toLowerCase())
-                );
-                if (localItem) {
-                    if (qItem.name && localItem.name !== qItem.name) {
-                        localItem.name = qItem.name;
-                    }
-                    if (qItem.size && (!localItem.size || localItem.size === 0)) {
-                        localItem.size = qItem.size;
-                    }
-                    localItem.status = qItem.status;
-                    localItem.percent = qItem.percent;
-                    localItem.speed = qItem.speed;
-                    localItem.eta = qItem.eta;
-                    localItem.dest = qItem.dest || localItem.dest;
-                    localItem.error = qItem.error;
-                    if (qItem.status === 'Completado' || qItem.status === 'Finalizado OK') {
-                        localItem.checked = false;
-                    }
+        const syncQueueItems = () => {
+            (prog.queue || []).forEach(qItem => {
+                const localItem = downloadsList.find(it => downloadProgressMatches(qItem, it));
+                if (!localItem) return;
+                if (qItem.name && localItem.name !== qItem.name) {
+                    localItem.name = qItem.name;
+                }
+                if (qItem.size && (!localItem.size || localItem.size === 0)) {
+                    localItem.size = qItem.size;
+                }
+                const qTopic = ('topicId' in qItem) ? qItem.topicId : qItem.topic_id;
+                if (qTopic !== undefined) localItem.topicId = normalizeTopicId(qTopic);
+                const qChat = (qItem.chatId !== undefined) ? qItem.chatId : qItem.chat_id;
+                if (qChat !== undefined && qChat !== null) localItem.chatId = qChat;
+                localItem.status = qItem.status;
+                localItem.percent = qItem.percent;
+                localItem.speed = qItem.speed;
+                localItem.eta = qItem.eta;
+                localItem.dest = qItem.dest || localItem.dest;
+                localItem.error = qItem.error;
+                if (qItem.status === 'Completado' || qItem.status === 'Finalizado OK') {
+                    localItem.checked = false;
                 }
             });
+        };
+
+        if (prog.queue && Array.isArray(prog.queue)) {
+            syncQueueItems();
             renderDownloadsTable(prog);
             updateBadges();
             checkDownloadButtonState();
@@ -2803,32 +2920,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (!prog.active) {
             stopDownloadTracking();
-            if (prog.queue && Array.isArray(prog.queue)) {
-                prog.queue.forEach(qItem => {
-                    const localItem = downloadsList.find(it => 
-                        (qItem.id && it.id === qItem.id) ||
-                        (qItem.original_name && it.name && it.name.toLowerCase() === qItem.original_name.toLowerCase()) ||
-                        (it.name && qItem.name && it.name.toLowerCase() === qItem.name.toLowerCase())
-                    );
-                    if (localItem) {
-                        if (qItem.name && localItem.name !== qItem.name) {
-                            localItem.name = qItem.name;
-                        }
-                        if (qItem.size && (!localItem.size || localItem.size === 0)) {
-                            localItem.size = qItem.size;
-                        }
-                        localItem.status = qItem.status;
-                        localItem.percent = qItem.percent;
-                        localItem.speed = qItem.speed;
-                        localItem.eta = qItem.eta;
-                        localItem.dest = qItem.dest || localItem.dest;
-                        localItem.error = qItem.error;
-                        if (qItem.status === 'Completado' || qItem.status === 'Finalizado OK') {
-                            localItem.checked = false;
-                        }
-                    }
-                });
-            }
+            syncQueueItems();
             setDownloadLock(false);
             renderDownloadsTable(prog);
             updateBadges();
@@ -3253,8 +3345,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 setSelectPlaceholder(copySourceTopic, window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.all_topics', 'Todos los temas') : 'Todos los temas');
                 if (srcGrupo && srcGrupo.tieneTemas) {
                     copySourceTopicContainer.classList.remove('hidden');
-                    (srcGrupo.temas || [])
-                        .filter(t => String(t.id) !== '1' && (t.nombre || '').trim().toLowerCase() !== 'general')
+                    visibleSidebarTopics(srcGrupo)
                         .forEach(t => {
                             const opt = document.createElement('option');
                             opt.value = t.id;
@@ -3998,6 +4089,36 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    // Clave de duplicado en la selección: destino (canal+tema) + nombre resultante
+    function uploadDestinationNameKey(categoryId, topicId, transformedName) {
+        return [String(categoryId ?? ''), normalizeTopicId(topicId) || '',
+            String(transformedName || '').trim().replace(/\s+/g, ' ').toLowerCase()].join('|');
+    }
+
+    function isQueuedDuplicate(itemId, categoryId, topicId, transformedName, except = null) {
+        const key = uploadDestinationNameKey(categoryId, topicId, transformedName);
+        return filesToUpload.some(f => f !== except && (
+            (itemId && f.id && String(f.id) === String(itemId)) ||
+            uploadDestinationNameKey(f.categoryId, f.topicId, f.transformedName) === key
+        ));
+    }
+
+    // Recalcula Pendiente/Subido Previamente contra el catálogo real y contra
+    // duplicados ya en cola (mismo destino+nombre; la primera copia manda).
+    function refreshQueuedDuplicateStatuses() {
+        if (!window.TelegramAPI || !window.TelegramAPI.fileExistsInCatalog) return;
+        const seenKeys = new Set();
+        filesToUpload.forEach(fileObj => {
+            const key = uploadDestinationNameKey(fileObj.categoryId, fileObj.topicId, fileObj.transformedName);
+            const duplicateInQueue = seenKeys.has(key);
+            seenKeys.add(key);
+            if (fileObj.status !== 'Pendiente Subir' && fileObj.status !== 'Subido Previamente') return;
+            const exists = duplicateInQueue || window.TelegramAPI.fileExistsInCatalog(
+                fileObj.transformedName, fileObj.categoryId, fileObj.topicId, telegramData);
+            fileObj.status = exists ? 'Subido Previamente' : 'Pendiente Subir';
+        });
+    }
+
     function updatePendingTransformedNames() {
         let changed = false;
 
@@ -4021,6 +4142,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         if (changed) {
+            refreshQueuedDuplicateStatuses();
             renderTable();
         }
     }
@@ -4039,9 +4161,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnSubir.disabled = true;
         btnReintentar.disabled = true;
 
+        let skippedDuplicates = 0;
         for (const item of items) {
             const transformedName = getTransformedName(item, categoryId, topicId);
-            const existe = await window.TelegramAPI.checkFileExists(transformedName, categoryId, topicId);
+            // Deduplicación de la selección por id y por destino+nombre resultante
+            if (isQueuedDuplicate(item.id, categoryId, topicId, transformedName)) {
+                skippedDuplicates++;
+                addLog(`Duplicado omitido [${destinationLabel}]: ${item.name} -> ${transformedName} ya está en la cola para ese destino.`, "warning");
+                continue;
+            }
+            const existe = await window.TelegramAPI.checkFileExists(transformedName, categoryId, topicId, telegramData);
             const status = existe ? 'Subido Previamente' : 'Pendiente Subir';
 
             const displayName = item.isPart
@@ -4077,6 +4206,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         }
 
+        if (skippedDuplicates > 0) {
+            addLog(`Se omitieron ${skippedDuplicates} archivo(s) duplicados en la selección.`, "warning");
+        }
         validateForm();
         renderTable();
         checkUploadButtonState();
@@ -4234,6 +4366,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const oldName = fileObj.transformedName;
                 fileObj.transformedName = val;
                 fileObj.isCustom = true;
+                refreshQueuedDuplicateStatuses();
                 addLog(`Título modificado: "${oldName}" -> "${val}"`, 'info');
             }
             renderTable();
@@ -6179,6 +6312,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const metricAuditMissing = document.getElementById('metricAuditMissing');
     const metricAuditMissingSize = document.getElementById('metricAuditMissingSize');
 
+    const auditReportNotices = document.getElementById('auditReportNotices');
     const auditToolbar = document.getElementById('auditToolbar');
     const btnAuditFilterMissing = document.getElementById('btnAuditFilterMissing');
     const btnAuditFilterAll = document.getElementById('btnAuditFilterAll');
@@ -6309,13 +6443,139 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+
+    // --- Confianza de coincidencia (exacto/probable/dudoso) ---
+    // El backend puede devolverla en el item, en match/telegram_info o en la
+    // sugerencia, como texto o como puntuación numérica; se normaliza aquí.
+    function normalizeAuditConfidenceValue(raw) {
+        if (raw === null || raw === undefined || raw === '') return null;
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+            const score = raw > 1 ? raw / 100 : raw;
+            if (score >= 0.9) return 'exact';
+            if (score >= 0.6) return 'probable';
+            return 'doubtful';
+        }
+        const v = String(raw).trim().toLowerCase();
+        if (['exact', 'exacto', 'exacta', 'high', 'alta', 'alto', 'verified', 'verificado', 'certain', 'seguro'].includes(v)) return 'exact';
+        if (['probable', 'likely', 'medium', 'media', 'medio', 'fuzzy', 'approximate', 'aproximado'].includes(v)) return 'probable';
+        if (['doubtful', 'dudoso', 'dudosa', 'uncertain', 'low', 'baja', 'bajo', 'ambiguous', 'ambiguo', 'ambigua', 'manual_review', 'needs_review', 'review'].includes(v)) return 'doubtful';
+        return null;
+    }
+
+    function getAuditConfidence(item) {
+        if (!item) return null;
+        const sources = [item, item.match, item.telegram_info, item.suggestion, item.suggested_destination];
+        for (const src of sources) {
+            if (!src || typeof src !== 'object') continue;
+            for (const key of ['confidence', 'match_confidence', 'confidence_level', 'match_type', 'confidence_score']) {
+                const normalized = normalizeAuditConfidenceValue(src[key]);
+                if (normalized) return normalized;
+            }
+        }
+        if (item.requires_manual_review || item.needs_manual_review || item.manual_review || item.needs_review) return 'doubtful';
+        const status = String(item.status || '').toLowerCase();
+        if (['doubtful', 'uncertain', 'ambiguous', 'needs_review', 'manual_review'].includes(status)) return 'doubtful';
+        return null;
+    }
+
+    function isAuditDoubtful(item) {
+        return getAuditConfidence(item) === 'doubtful';
+    }
+
+    // Un item dudoso sigue siendo un faltante a revisar: debe verse en ese filtro
+    function isAuditMissing(item) {
+        const status = String((item && item.status) || '').toLowerCase();
+        return status === 'missing' || ['doubtful', 'uncertain', 'ambiguous', 'needs_review', 'manual_review'].includes(status);
+    }
+
+    function auditConfidenceLabel(confidence) {
+        const fallbacks = { exact: 'Confianza: exacto', probable: 'Confianza: probable', doubtful: 'Confianza: dudoso' };
+        return window.TeleVaultI18n
+            ? window.TeleVaultI18n.t(`audit.confidence_${confidence}`, fallbacks[confidence] || confidence)
+            : (fallbacks[confidence] || confidence);
+    }
+
+    // Informe de omisiones/errores/avisos si el backend lo devuelve en
+    // report.* o en summary.* (listas de textos u objetos, o solo contadores).
+    function renderAuditReportNotices() {
+        if (!auditReportNotices) return;
+        auditReportNotices.textContent = '';
+        const report = currentAuditReport || {};
+        const summary = report.summary || {};
+        const sections = [
+            { key: 'audit.report_omitted', fallback: 'Omisiones del escaneo ({count})',
+              lists: [report.omitted, report.omissions, report.skipped, report.skipped_files, summary.omitted, summary.omissions, summary.skipped, summary.skipped_files],
+              counts: [summary.omitted_count, summary.omissions_count, summary.skipped_count, report.omitted_count, report.skipped_count] },
+            { key: 'audit.report_errors', fallback: 'Errores del escaneo ({count})',
+              lists: [report.errors, report.scan_errors, summary.errors, summary.scan_errors],
+              counts: [summary.error_count, summary.errors_count, report.error_count, report.errors_count] },
+            { key: 'audit.report_warnings', fallback: 'Avisos del escaneo ({count})',
+              lists: [report.warnings, summary.warnings],
+              counts: [summary.warning_count, summary.warnings_count, report.warning_count] }
+        ];
+        let hasContent = false;
+        const doubtfulCount = (report.items || []).filter(isAuditDoubtful).length;
+        if (doubtfulCount > 0) {
+            const p = document.createElement('p');
+            p.textContent = window.TeleVaultI18n
+                ? window.TeleVaultI18n.t('audit.doubtful_count', `${doubtfulCount} coincidencia(s) dudosa(s) sin preseleccionar: requieren revisión manual.`, { count: doubtfulCount })
+                : `${doubtfulCount} coincidencia(s) dudosa(s) sin preseleccionar: requieren revisión manual.`;
+            auditReportNotices.appendChild(p);
+            hasContent = true;
+        }
+        for (const section of sections) {
+            const entries = [];
+            for (const list of section.lists) {
+                if (Array.isArray(list)) entries.push(...list);
+            }
+            let count = entries.length;
+            for (const c of section.counts) {
+                if (typeof c === 'number' && c > count) count = c;
+            }
+            if (count === 0) continue;
+            hasContent = true;
+            const h = document.createElement('h4');
+            h.textContent = window.TeleVaultI18n
+                ? window.TeleVaultI18n.t(section.key, section.fallback, { count })
+                : section.fallback.replace('{count}', count);
+            auditReportNotices.appendChild(h);
+            if (entries.length > 0) {
+                const ul = document.createElement('ul');
+                entries.slice(0, 50).forEach(entry => {
+                    const li = document.createElement('li');
+                    if (typeof entry === 'string') {
+                        li.textContent = entry;
+                    } else if (entry && typeof entry === 'object') {
+                        const where = entry.path || entry.full_path || entry.file || entry.filename || entry.folder || '';
+                        const why = entry.reason || entry.error || entry.message || entry.detail || '';
+                        li.textContent = [where, why].filter(Boolean).join(': ') || JSON.stringify(entry);
+                    } else {
+                        li.textContent = String(entry);
+                    }
+                    ul.appendChild(li);
+                });
+                if (entries.length > 50) {
+                    const li = document.createElement('li');
+                    const rest = entries.length - 50;
+                    li.textContent = window.TeleVaultI18n
+                        ? window.TeleVaultI18n.t('audit.report_more', `… y ${rest} más`, { count: rest })
+                        : `… y ${rest} más`;
+                    ul.appendChild(li);
+                }
+                auditReportNotices.appendChild(ul);
+            }
+        }
+        auditReportNotices.classList.toggle('hidden', !hasContent);
+    }
+
     function applyAuditReport(report) {
         currentAuditReport = report;
         selectedAuditFiles.clear();
 
-        // Por defecto, preseleccionar los vídeos que faltan por subir y tienen destino sugerido
+        // Por defecto, preseleccionar los que faltan y tienen destino, salvo los
+        // dudosos: esos requieren revisión manual y nunca van preseleccionados.
         for (const it of currentAuditReport.items || []) {
-            if (it.status === 'missing' && it.suggested_destination) {
+            if (isAuditMissing(it) && it.suggested_destination && !isAuditDoubtful(it)) {
                 selectedAuditFiles.add(it.full_path);
             }
         }
@@ -6339,6 +6599,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (countAuditFilterAll) countAuditFilterAll.textContent = sum.total_files;
         if (countAuditFilterUploaded) countAuditFilterUploaded.textContent = sum.uploaded_files;
 
+        renderAuditReportNotices();
         if (auditMetricsGrid) auditMetricsGrid.classList.remove('hidden');
         if (auditToolbar) auditToolbar.classList.remove('hidden');
         if (auditTableWrapper) auditTableWrapper.classList.remove('hidden');
@@ -6367,6 +6628,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (auditEmptyState) auditEmptyState.classList.add('hidden');
         if (auditTableWrapper) auditTableWrapper.classList.add('hidden');
+        if (auditReportNotices) auditReportNotices.classList.add('hidden');
         if (auditMetricsGrid) auditMetricsGrid.classList.add('hidden');
         if (auditToolbar) auditToolbar.classList.add('hidden');
         if (auditLoadingState) auditLoadingState.classList.remove('hidden');
@@ -6510,7 +6772,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const query = (auditSearchQuery || '').toLowerCase().trim();
         const filtered = currentAuditReport.items.filter(it => {
-            if (auditCurrentFilter === 'missing' && it.status !== 'missing') return false;
+            if (auditCurrentFilter === 'missing' && !isAuditMissing(it)) return false;
             if (auditCurrentFilter === 'uploaded' && it.status !== 'already_uploaded') return false;
 
             if (query) {
@@ -6539,8 +6801,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Orden natural: primero los faltantes por subir, luego subidos
         filtered.sort((a, b) => {
-            if (a.status !== b.status) {
-                return a.status === 'missing' ? -1 : 1;
+            if (isAuditMissing(a) !== isAuditMissing(b)) {
+                return isAuditMissing(a) ? -1 : 1;
             }
             return naturalCompare(a.relative_path || a.filename || '', b.relative_path || b.filename || '');
         });
@@ -6559,6 +6821,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             chk.disabled = isUploaded;
             if (isUploaded) {
                 chk.title = 'Ya subido a Telegram';
+            } else if (isAuditDoubtful(item)) {
+                chk.title = window.TeleVaultI18n
+                    ? window.TeleVaultI18n.t('audit.manual_review_hint', 'Coincidencia dudosa: no se preselecciona; revísala y márcala manualmente si procede.')
+                    : 'Coincidencia dudosa: no se preselecciona; revísala y márcala manualmente si procede.';
             }
             chk.addEventListener('change', () => {
                 if (chk.checked) {
@@ -6621,6 +6887,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 statusBadge.textContent = `❓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_no_dest', 'Sin destino') : 'Sin destino'}`;
                 tdStatus.appendChild(statusBadge);
+            }
+
+            const confidence = getAuditConfidence(item);
+            if (confidence) {
+                const confBadge = document.createElement('span');
+                confBadge.className = `audit-confidence-badge ${confidence}`;
+                confBadge.textContent = auditConfidenceLabel(confidence);
+                const reason = item.confidence_reason || item.match_reason || item.reason ||
+                    (item.match && (item.match.confidence_reason || item.match.reason)) ||
+                    (item.suggestion && (item.suggestion.confidence_reason || item.suggestion.reason)) || '';
+                if (reason) confBadge.title = String(reason);
+                tdStatus.appendChild(confBadge);
+                if (confidence === 'doubtful') {
+                    const reviewNote = document.createElement('span');
+                    reviewNote.className = 'audit-manual-review';
+                    reviewNote.textContent = window.TeleVaultI18n
+                        ? window.TeleVaultI18n.t('audit.manual_review', 'Revisión manual')
+                        : 'Revisión manual';
+                    reviewNote.title = window.TeleVaultI18n
+                        ? window.TeleVaultI18n.t('audit.manual_review_hint', 'Coincidencia dudosa: no se preselecciona; revísala y márcala manualmente si procede.')
+                        : 'Coincidencia dudosa: no se preselecciona; revísala y márcala manualmente si procede.';
+                    tdStatus.appendChild(reviewNote);
+                }
             }
 
             // 4. Destino Propuesto
@@ -6710,7 +6999,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function syncHeaderAuditCheckbox(filteredItems) {
         if (!checkAuditSelectAllHeader) return;
-        const selectable = (filteredItems || []).filter(it => it.status !== 'already_uploaded');
+        const selectable = (filteredItems || []).filter(it => it.status !== 'already_uploaded' && !isAuditDoubtful(it));
         if (selectable.length === 0) {
             checkAuditSelectAllHeader.checked = false;
             checkAuditSelectAllHeader.disabled = true;
@@ -6760,7 +7049,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const query = (auditSearchQuery || '').toLowerCase().trim();
         const itemsToProcess = visibleOnly
             ? currentAuditReport.items.filter(it => {
-                if (auditCurrentFilter === 'missing' && it.status !== 'missing') return false;
+                if (auditCurrentFilter === 'missing' && !isAuditMissing(it)) return false;
                 if (auditCurrentFilter === 'uploaded' && it.status !== 'already_uploaded') return false;
                 if (query) {
                     const matchName = (it.filename || '').toLowerCase().includes(query);
@@ -6773,7 +7062,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             : currentAuditReport.items;
 
         for (const it of itemsToProcess) {
-            if (it.status !== 'already_uploaded') {
+            if (it.status !== 'already_uploaded' && !isAuditDoubtful(it)) {
                 selectedAuditFiles.add(it.full_path);
             }
         }
@@ -6930,6 +7219,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     window.addEventListener('televault:langchange', () => {
         if (currentAuditReport) {
+            renderAuditReportNotices();
             renderAuditTable();
             updateAuditFooterSummary();
         }

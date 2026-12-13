@@ -104,6 +104,25 @@ hashes (y `cryptg` opcional si está disponible), arranca el servidor y te
 indica la URL. La aplicación queda en **`http://127.0.0.1:3000`**, accesible
 solo desde tu equipo. Cierra la ventana o pulsa `Ctrl+C` para detenerla.
 
+### Sin Git: desde el zip de una release
+
+Descarga `TeleVault-vX.Y.Z.zip` de
+[GitHub Releases](https://github.com/DavidEsquinasSanchez/TeleVault/releases),
+descomprímelo en una carpeta y haz doble clic en `iniciar.bat` (Windows)
+o ejecuta `./start.sh` (Linux/macOS). No necesitas Git; solo Python
+3.10-3.13. Las siguientes actualizaciones llegarán firmadas desde la
+propia aplicación.
+
+### Linux / macOS: `start.sh`
+
+```bash
+./start.sh
+```
+
+Crea/repara el entorno virtual, instala desde el lock con hashes,
+arranca el servidor, espera a que `/api/health` responda y abre el
+navegador en `http://127.0.0.1:3000`.
+
 ### Manual (Windows / Linux / macOS)
 
 ```bash
@@ -375,3 +394,8 @@ reportar vulnerabilidades en privado, qué proteger y cómo rotar secretos:
 
 Este proyecto se distribuye bajo la licencia **MIT**. Consulta el archivo
 [`LICENSE`](LICENSE) para más información.
+
+
+## ❓ Preguntas frecuentes
+
+Errores comunes y soluciones en [`docs/FAQ.md`](docs/FAQ.md).

@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.14.0] - 2026-12-13
+
+### Añadido
+- **Onboarding:** `start.sh` para Linux/macOS (entorno virtual, lock con
+  hashes, comprobación de salud antes de abrir el navegador), guía de
+  instalación sin Git desde el zip de una release en el README y
+  `docs/FAQ.md` con errores frecuentes.
+
 ## [3.13.0] - 2026-12-13
 
 ### Mejorado

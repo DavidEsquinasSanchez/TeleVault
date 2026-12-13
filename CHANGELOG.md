@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.16.5] - 2026-12-13
+
+### Corregido
+- **Límite de lote de 200 a 1000 elementos:** copiar una serie
+  completa (233 capítulos de Keroro) era rechazado con «Demasiados
+  elementos (máx. 200)». El tope compartido de copias, descargas y
+  preparación de cola desde auditoría sube a 1000, igual que el
+  selector de archivos para subidas, manteniendo protección
+  anti-abuso y un mensaje claro si se supera (divide la selección).
+  El arrastrar y soltar conserva su límite propio de 100 archivos /
+  20 GB por ser copia temporal local.
+
 ## [3.16.4] - 2026-12-13
 
 ### Corregido

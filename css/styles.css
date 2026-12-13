@@ -5489,3 +5489,14 @@ body.light-theme .copy-dup-badge {
 .sidebar-search-wrapper { padding: 8px 12px; }
 .sidebar-search-input { width: 100%; box-sizing: border-box; }
 .btn-show-more-videos { background: none; border: none; color: var(--accent, #4da3ff); cursor: pointer; padding: 6px 12px; }
+
+/* Fase 9: accesibilidad */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

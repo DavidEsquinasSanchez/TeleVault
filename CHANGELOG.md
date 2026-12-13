@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.13.0] - 2026-12-13
+
+### Mejorado
+- **Accesibilidad:** focus trap con restauración de foco en modales,
+  tabs navegables con flechas (patrón ARIA), región `aria-live` que
+  anuncia errores y éxitos del log, sidebar colapsado fuera del orden
+  de tabulación (`inert`/`aria-hidden`) y respeto a
+  `prefers-reduced-motion`.
+- **i18n:** helper de pluralización ES/EN (`tn` con `_one`/`_other`).
+
 ## [3.12.0] - 2026-12-13
 
 ### Mejorado

@@ -16,6 +16,10 @@ window.addLog = function(msg, type = 'info') {
         consoleEl.removeChild(consoleEl.firstChild);
     }
     if (stickToBottom) consoleEl.scrollTop = consoleEl.scrollHeight;
+    if (type === 'error' || type === 'success') {
+        const live = document.getElementById('ariaLiveRegion');
+        if (live) live.textContent = msg;
+    }
 };
 
 window.TeleVaultPerf = {
@@ -42,6 +46,57 @@ window.TeleVaultPerf = {
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // --- Accesibilidad (Fase 9): focus trap en modales + restauración ---
+    let lastFocusedBeforeModal = null;
+    document.addEventListener('keydown', (e) => {
+        const openModal = document.querySelector('.modal:not(.hidden)');
+        if (!openModal) return;
+        if (e.key === 'Tab') {
+            const focusables = Array.from(openModal.querySelectorAll(
+                'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                .filter(el => !el.disabled && el.offsetParent !== null);
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault(); last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault(); first.focus();
+            }
+        }
+    });
+    const modalObserver = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+            const el = m.target;
+            if (!el.classList || !el.classList.contains('modal')) continue;
+            if (!el.classList.contains('hidden')) {
+                lastFocusedBeforeModal = document.activeElement;
+                const first = el.querySelector('button, input, select, textarea');
+                if (first) setTimeout(() => first.focus(), 50);
+            } else if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal)) {
+                lastFocusedBeforeModal.focus();
+                lastFocusedBeforeModal = null;
+            }
+        }
+    });
+    document.querySelectorAll('.modal').forEach(el =>
+        modalObserver.observe(el, { attributes: true, attributeFilter: ['class'] }));
+
+    // Tabs con flechas izquierda/derecha (patrón ARIA)
+    const tabList = document.querySelector('[role="tablist"]');
+    if (tabList) {
+        tabList.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            const tabs = Array.from(tabList.querySelectorAll('[role="tab"]'));
+            const idx = tabs.indexOf(document.activeElement);
+            if (idx < 0) return;
+            e.preventDefault();
+            const next = tabs[(idx + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+            next.focus();
+            next.click();
+        });
+    }
+
     // ---------------------------------------------------------------- Ajustes
     const SMALL_FILE_BYTES = 100 * 1024 * 1024;   // hasta 100 MB: se pueden subir varios a la vez
     const SMALL_CONCURRENCY = 3;                  // subidas simultáneas de archivos pequeños
@@ -492,6 +547,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     function toggleSidebar() {
         if (!sidebar) return;
         const isCollapsed = sidebar.classList.toggle('collapsed');
+        // Sidebar colapsado fuera del orden de tabulación (inert si existe)
+        if ('inert' in sidebar) sidebar.inert = isCollapsed;
+        sidebar.setAttribute('aria-hidden', String(isCollapsed));
         if (btnToggleSidebar) {
             btnToggleSidebar.innerHTML = isCollapsed ? SVG.chevronRight : SVG.chevronLeft;
             const expTitle = window.TeleVaultI18n ? window.TeleVaultI18n.t('sidebar.expand_title', 'Descomprimir menú lateral') : 'Descomprimir menú lateral';

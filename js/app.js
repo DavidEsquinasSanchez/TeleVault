@@ -1,5 +1,11 @@
 // js/app.js
 
+// Helper i18n global para mensajes dinámicos (Fase 11)
+window.tvT = function (key, fallback = '', params = null) {
+    return window.TeleVaultI18n ? window.TeleVaultI18n.t(key, fallback, params) : fallback;
+};
+const tvT = window.tvT;
+
 const LOG_MAX_LINES = 500;
 window.addLog = function(msg, type = 'info') {
     const consoleEl = document.getElementById('logConsole');
@@ -326,11 +332,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     let checkChannelDebounceTimer = null;
     let selectedChannelToVerify = null;
 
-    const DOWNLOAD_LOCKED_MSG = "Descarga en curso. Al finalizar se volverá a habilitar";
+    const DOWNLOAD_LOCKED_MSG = tvT('dyn.download_locked', "Descarga en curso. Al finalizar se volverá a habilitar");
     function getDownloadLockedMsg() {
         return window.TeleVaultI18n
-            ? window.TeleVaultI18n.t('downloads.locked_msg', "Descarga en curso. Al finalizar se volverá a habilitar")
-            : "Descarga en curso. Al finalizar se volverá a habilitar";
+            ? window.TeleVaultI18n.t('downloads.locked_msg', tvT('dyn.download_locked', "Descarga en curso. Al finalizar se volverá a habilitar"))
+            : tvT('dyn.download_locked', "Descarga en curso. Al finalizar se volverá a habilitar");
     }
     let isDownloading = false;
     let pendingTopicDownload = null;
@@ -750,7 +756,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (btnModalRescanChannels) btnModalRescanChannels.classList.remove('is-spinning');
             }
         } catch (error) {
-            setConn('error', error.status === 401 ? 'Sesión caducada' : 'Sin backend');
+            setConn('error', error.status === 401 ? tvT('dyn.session_expired','Sesión caducada') : tvT('dyn.no_backend','Sin backend'));
             if (btnRescanAll) btnRescanAll.classList.remove('is-spinning');
             if (btnModalRescanChannels) btnModalRescanChannels.classList.remove('is-spinning');
         }
@@ -758,7 +764,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // ------------------------------------------------------------------- Inicio
     async function init() {
-        addLog("Iniciando aplicación y cargando interfaz...", "info");
+        addLog(tvT('dyn.starting', "Iniciando aplicación y cargando interfaz..."), "info");
         initTableResizers();
         renderTable();
         renderDownloadsTable();
@@ -837,7 +843,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             applyGroupsData(await window.TelegramAPI.getGrupos(false));
         } catch (error) {
-            if (!hasCached) addLog("Error crítico al inicializar los datos de Telegram.", "error");
+            if (!hasCached) addLog(tvT('dyn.init_error', "Error crítico al inicializar los datos de Telegram."), "error");
         }
         checkHealth();
     }
@@ -1212,7 +1218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (isDownloading) return;
                     pendingTopicDownload = { categoryId: grupo.id, topicId: null, topicName: grupo.nombre };
                     if (downloadTopicModalText) {
-                        downloadTopicModalText.textContent = `¿Deseas descargar todos los vídeos del canal "${grupo.nombre}" (${grupo.videos.length})?`;
+                        downloadTopicModalText.textContent = tvT('dyn.confirm_download_channel', '', {name: grupo.nombre, count: grupo.videos.length});
                     }
                     if (downloadTopicModal) {
                         downloadTopicModal.classList.remove('hidden');
@@ -1511,7 +1517,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 if (isDownloading) return;
                                 pendingTopicDownload = { categoryId: grupo.id, topicId: tema.id, topicName: tema.nombre };
                                 if (downloadTopicModalText) {
-                                    downloadTopicModalText.textContent = `¿Deseas descargar todos los vídeos del tema "${tema.nombre}"?`;
+                                    downloadTopicModalText.textContent = tvT('dyn.confirm_download_topic', '', {name: tema.nombre});
                                 }
                                 if (downloadTopicModal) {
                                     downloadTopicModal.classList.remove('hidden');
@@ -2206,7 +2212,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     addLog(`Creados ${created.length} tema(s) para '${nombreSerie}' (Temporada 1 a ${totalSeasonsNum}).`, "success");
                 }
                 if (skipped.length > 0) {
-                    addLog(`Omitidos ${skipped.length} tema(s) porque ya existían: ${skipped.join(', ')}`, "warning");
+                    addLog(tvT('dyn.skipped_topics','',{count: skipped.length, list: skipped.join(', ')}), "warning");
                 }
                 errs.forEach(err => {
                     addLog(`No se pudo crear '${err.name}': ${err.reason || 'motivo desconocido'}`, "error");
@@ -2493,7 +2499,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (!folder) {
-            addLog('Operación cancelada: no se seleccionó ninguna carpeta.', 'warning');
+            addLog(tvT('dyn.op_cancelled_no_folder','Operación cancelada: no se seleccionó ninguna carpeta.'), 'warning');
             return;
         }
 
@@ -2530,7 +2536,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             existing.dest = folder;
             existing.checked = true;
             if (!existing.size && totalBytes > 0) existing.size = totalBytes;
-            addLog(`Actualizada ubicación de '${baseName}' a '${folder}'.`, 'info');
+            addLog(tvT('dyn.location_updated','',{name: baseName, folder}), 'info');
             if ((!existing.size || existing.size === 0) && window.TelegramAPI && window.TelegramAPI.resolveVideoSize) {
                 window.TelegramAPI.resolveVideoSize(chatId, baseName, topicId).then(res => {
                     if (res && res.size > 0) {
@@ -2558,7 +2564,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             };
             downloadsList.push(newItem);
             const partInfo = partsCount > 1 ? ` (${partsCount} partes binarias)` : '';
-            addLog(`Añadido a la lista de descargas: '${baseName}'${partInfo} -> '${folder}'`, 'info');
+            addLog(tvT('dyn.added_download','',{name: baseName, part: partInfo, folder}), 'info');
             if (totalBytes === 0 && window.TelegramAPI && window.TelegramAPI.resolveVideoSize) {
                 window.TelegramAPI.resolveVideoSize(chatId, baseName, topicId).then(res => {
                     if (res && res.size > 0) {
@@ -2592,11 +2598,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         const targetScope = isChannelDownload ? `del canal '${label}'` : `del tema '${label}'`;
 
         if (sourceVideos.length === 0) {
-            addLog(`${isChannelDownload ? 'El canal' : 'El tema'} '${label}' no contiene vídeos para descargar.`, 'warning');
+            addLog(tvT('dyn.no_videos_scope','',{scope: tvT(isChannelDownload ? 'dyn.channel_scope' : 'dyn.topic_scope',''), label}), 'warning');
             return;
         }
 
-        addLog(`Selecciona la carpeta donde guardar los vídeos ${targetScope}...`, 'info');
+        addLog(tvT('dyn.choose_folder_scope','',{scope: targetScope}), 'info');
         let folder;
         try {
             folder = await window.TelegramAPI.selectFolder();
@@ -2606,7 +2612,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (!folder) {
-            addLog('Operación cancelada: no se seleccionó ninguna carpeta.', 'warning');
+            addLog(tvT('dyn.op_cancelled_no_folder','Operación cancelada: no se seleccionó ninguna carpeta.'), 'warning');
             return;
         }
 
@@ -2669,7 +2675,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             count++;
         });
 
-        addLog(`Añadidos ${count} vídeos ${targetScope} a la lista de descargas -> '${folder}'.`, 'success');
+        addLog(tvT('dyn.added_downloads_scope','',{count, scope: targetScope, folder}), 'success');
         switchTab('downloads');
         renderDownloadsTable();
         updateBadges();
@@ -2891,7 +2897,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Si algún elemento seleccionado no tiene carpeta de destino asignada (ej. restaurado sin dest), pedirla
         const missingDest = checkedItems.filter(it => !it.dest);
         if (missingDest.length > 0) {
-            addLog(`Falta indicar ubicación en ${missingDest.length} vídeo(s). Selecciona la carpeta donde guardarlos...`, 'info');
+            addLog(tvT('dyn.missing_location','',{count: missingDest.length}), 'info');
             let folder;
             try {
                 folder = await window.TelegramAPI.selectFolder();
@@ -2901,7 +2907,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             if (!folder) {
-                addLog('Descarga cancelada: no se seleccionó ninguna carpeta.', 'warning');
+                addLog(tvT('dyn.download_cancelled_no_folder','Descarga cancelada: no se seleccionó ninguna carpeta.'), 'warning');
                 return;
             }
 
@@ -2934,7 +2940,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             };
         });
 
-        addLog(`Iniciando descarga de ${checkedItems.length} vídeo(s) hacia sus destinos asignados...`, 'info');
+        addLog(tvT('dyn.starting_downloads','',{count: checkedItems.length}), 'info');
 
         try {
             await window.TelegramAPI.startDownload({
@@ -3275,11 +3281,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const filtered = getFilteredCopySourceVideos();
         if (copyPickerSummary) {
-            copyPickerSummary.textContent = `${copySelectedSourceKeys.size} marcados · ${filtered.length}/${copySourceVideos.length} mostrados`;
+            copyPickerSummary.textContent = tvT('dyn.copy_summary','',{selected: copySelectedSourceKeys.size, shown: filtered.length, total: copySourceVideos.length});
         }
 
         if (filtered.length === 0) {
-            setEmptyMessage(copySourceVideosBox, 'No hay vídeos que coincidan con el filtro actual.', 'copy-source-empty');
+            setEmptyMessage(copySourceVideosBox, tvT('dyn.copy_no_match','No hay vídeos que coincidan con el filtro actual.'), 'copy-source-empty');
             updateAddCopiesButtonState();
             return;
         }
@@ -3299,7 +3305,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (cb.checked) copySelectedSourceKeys.add(key);
                 else copySelectedSourceKeys.delete(key);
                 if (copyPickerSummary) {
-                    copyPickerSummary.textContent = `${copySelectedSourceKeys.size} marcados · ${filtered.length}/${copySourceVideos.length} mostrados`;
+                    copyPickerSummary.textContent = tvT('dyn.copy_summary','',{selected: copySelectedSourceKeys.size, shown: filtered.length, total: copySourceVideos.length});
                 }
                 updateAddCopiesButtonState();
             });
@@ -3346,7 +3352,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             : null;
 
         if (copySourceVideosBox) {
-            setEmptyMessage(copySourceVideosBox, 'Cargando vídeos...', 'copy-source-empty');
+            setEmptyMessage(copySourceVideosBox, tvT('dyn.loading_videos','Cargando vídeos...'), 'copy-source-empty');
         }
 
         try {
@@ -3354,7 +3360,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             copySourceVideos = (res && Array.isArray(res.videos)) ? res.videos : [];
         } catch (err) {
             copySourceVideos = [];
-            addLog(`Error cargando vídeos de origen: ${err.message}`, 'error');
+            addLog(tvT('dyn.copy_source_error','',{error: err.message}), 'error');
         }
         renderCopySeasonPills();
         renderCopySourceVideosBox();
@@ -3463,7 +3469,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnAddCopiesToQueue.disabled = !valid || isCopying;
         if (btnAddCopiesToQueueText) {
             btnAddCopiesToQueueText.textContent = count > 0
-                ? `Añadir ${count} marcado(s) a Copias`
+                ? tvT('dyn.add_marked_copies','',{count})
                 : (window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.add_to_queue', 'Añadir marcados a Copias') : 'Añadir marcados a Copias');
         }
     }
@@ -3668,9 +3674,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
 
             if (added > 0) {
-                addLog(`Añadidos ${added} vídeo(s) a la cola de Copias -> '${destLabel}'.`, 'success');
+                addLog(tvT('dyn.added_copies','',{count: added, dest: destLabel}), 'success');
             } else {
-                addLog('Los vídeos marcados ya estaban en la cola de Copias para ese destino.', 'warning');
+                addLog(tvT('dyn.already_copies','Los vídeos marcados ya estaban en la cola de Copias para ese destino.'), 'warning');
             }
 
             copySelectedSourceKeys.clear();
@@ -3809,7 +3815,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const dupBadge = document.createElement('span');
             dupBadge.className = 'copy-dup-badge';
             dupBadge.textContent = '⚠️ Ya existe';
-            dupBadge.title = 'Ya existe un vídeo con este nombre en el destino';
+            dupBadge.title = tvT('dyn.dup_exists_title','Ya existe un vídeo con este nombre en el destino');
             const refreshDup = () => {
                 const cleanVal = getCleanVideoBaseName((input.value || '').trim()).toLowerCase();
                 const isDup = status !== 'Completado' && cleanVal && destSet.has(cleanVal);
@@ -4309,7 +4315,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Deduplicación de la selección por id y por destino+nombre resultante
             if (isQueuedDuplicate(item.id, categoryId, topicId, transformedName)) {
                 skippedDuplicates++;
-                addLog(`Duplicado omitido [${destinationLabel}]: ${item.name} -> ${transformedName} ya está en la cola para ese destino.`, "warning");
+                addLog(tvT('dyn.dup_skipped','',{dest: destinationLabel, name: item.name, transformed: transformedName}), "warning");
                 continue;
             }
             const existe = await window.TelegramAPI.checkFileExists(transformedName, categoryId, topicId, telegramData);
@@ -4344,12 +4350,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (item.isPart) {
                 addLog(`Archivo grande dividido en cola [${destinationLabel}]: ${item.name} [Parte ${item.partIndex}/${item.totalParts}] -> ${transformedName} [${status}]`, "info");
             } else {
-                addLog(`Archivo añadido a la cola [${destinationLabel}]: ${item.name} -> ${transformedName} [${status}]`, "info");
+                addLog(tvT('dyn.file_queued','',{dest: destinationLabel, name: item.name, transformed: transformedName, status}), "info");
             }
         }
 
         if (skippedDuplicates > 0) {
-            addLog(`Se omitieron ${skippedDuplicates} archivo(s) duplicados en la selección.`, "warning");
+            addLog(tvT('dyn.dups_skipped','',{count: skippedDuplicates}), "warning");
         }
         validateForm();
         renderTable();
@@ -4362,7 +4368,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const files = await window.TelegramAPI.selectFiles();
             if (files.length === 0) {
-                addLog("No se ha seleccionado ningún archivo.", "info");
+                addLog(tvT('dyn.no_file_selected', "No se ha seleccionado ningún archivo."), "info");
             } else {
                 await addFilesToQueue(files);
             }
@@ -4396,7 +4402,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const VIDEO_EXT = ['.mkv', '.mp4', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv', '.flv', '.ts', '.m2ts'];
         const valid = dropped.filter(f => VIDEO_EXT.some(ext => f.name.toLowerCase().endsWith(ext)));
         if (valid.length < dropped.length) {
-            addLog(`Se omitieron ${dropped.length - valid.length} archivo(s) con extensión no admitida.`, 'warning');
+            addLog(tvT('dyn.bad_ext_skipped','',{count: dropped.length - valid.length}), 'warning');
         }
         if (!valid.length) return;
         try {
@@ -4549,7 +4555,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 fileObj.transformedName = val;
                 fileObj.isCustom = true;
                 refreshQueuedDuplicateStatuses();
-                addLog(`Título modificado: "${oldName}" -> "${val}"`, 'info');
+                addLog(tvT('dyn.title_changed','',{old: oldName, new: val}), 'info');
             }
             renderTable();
         };
@@ -5003,7 +5009,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             checkDownloadButtonState();
             updateBadges();
             syncHeaderCheckbox();
-            addLog(`Se han eliminado ${totalBefore - downloadsList.length} descarga(s) finalizadas con éxito de la tabla.`, "info");
+            addLog(tvT('dyn.removed_finished','',{count: totalBefore - downloadsList.length}), "info");
             if (deleteOkDownloadsModal) deleteOkDownloadsModal.classList.add('hidden');
         });
     }
@@ -5049,7 +5055,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             );
             const duration = window.TelegramAPI.formatDuration((performance.now() - startedAt) / 1000);
             updateRowStatus(fileObj.id, 'Subido OK');
-            addLog(`Subida finalizada con éxito [${destLabel}]: ${fileObj.transformedName} (${duration})`, "success");
+            addLog(tvT('dyn.upload_done','',{dest: destLabel, name: fileObj.transformedName, duration}), "success");
         } catch (error) {
             if (error.cancelled || cancelRequested) {
                 updateRowStatus(fileObj.id, 'Cancelado');
@@ -5286,7 +5292,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 badge.textContent = c.visible ? '✔ Registrado' : '👁️‍🗨️ Oculto';
             } else if (c.is_admin) {
                 badge.className = 'suggestion-badge detected';
-                badge.textContent = '✨ Clic para añadir';
+                badge.textContent = tvT('dyn.click_add','✨ Clic para añadir');
             } else {
                 badge.className = 'suggestion-badge cached';
                 badge.textContent = 'Disponible';
@@ -5321,7 +5327,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const header = document.createElement('div');
             header.className = 'channel-suggestions-header';
             const headerTitle = document.createElement('span');
-            headerTitle.textContent = 'Búsqueda';
+            headerTitle.textContent = tvT('dyn.search','Búsqueda');
             const closeBtn = document.createElement('button');
             closeBtn.type = 'button';
             closeBtn.className = 'btn-close-suggestions';
@@ -5754,16 +5760,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (pairingCodeBlock) {
                     pairingCodeBlock.textContent = '';
                     const label = document.createElement('div');
-                    label.textContent = 'Envía este comando a tu bot en Telegram (caduca en 10 minutos, un solo uso):';
+                    label.textContent = tvT('dyn.pairing_hint','Envía este comando a tu bot en Telegram (caduca en 10 minutos, un solo uso):');
                     const codeEl = document.createElement('code');
                     codeEl.textContent = `/pair ${res.code}`;
                     codeEl.style.cssText = 'display:block; font-size:1.1rem; font-weight:700; margin-top:6px; user-select:all;';
                     pairingCodeBlock.append(label, codeEl);
                     pairingCodeBlock.classList.remove('hidden');
                 }
-                showBotFeedback('Código de emparejamiento generado.', 'success');
+                showBotFeedback(tvT('dyn.pairing_generated','Código de emparejamiento generado.'), 'success');
             } catch (err) {
-                showBotFeedback(`Error al generar código: ${err.message}`, 'error');
+                showBotFeedback(tvT('dyn.pairing_error','',{error: err.message}), 'error');
             } finally {
                 btnGeneratePairingCode.disabled = false;
             }
@@ -5772,7 +5778,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (btnResetOwner) {
         btnResetOwner.addEventListener('click', async () => {
-            if (!confirm('¿Desvincular el chat propietario? Dejará de recibir copias y no podrá usar /backup, /restore ni /status hasta vincular otro con un código nuevo.')) return;
+            if (!confirm(tvT('dyn.confirm_unlink','¿Desvincular el chat propietario?'))) return;
             btnResetOwner.disabled = true;
             try {
                 await window.TelegramAPI.resetOwner();
@@ -5805,7 +5811,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (btnRestoreCloudBackup) {
         btnRestoreCloudBackup.addEventListener('click', async () => {
-            if (!confirm('¿Restaurar la copia de la nube? Reemplazará la caché local actual (se guardará un backup previo en disco).')) return;
+            if (!confirm(tvT('dyn.confirm_restore','¿Restaurar la copia de la nube?'))) return;
             btnRestoreCloudBackup.disabled = true;
             showBotFeedback('Restaurando copia desde Telegram...', 'info');
             try {
@@ -5825,7 +5831,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnRotateApiToken = document.getElementById('btnRotateApiToken');
     if (btnRotateApiToken) {
         btnRotateApiToken.addEventListener('click', async () => {
-            if (!confirm('¿Rotar el token de la API local? Las sesiones anteriores quedarán invalidadas.')) return;
+            if (!confirm(tvT('dyn.confirm_rotate','¿Rotar el token de la API local?'))) return;
             btnRotateApiToken.disabled = true;
             try {
                 const res = await window.TelegramAPI.rotateApiToken();
@@ -6212,7 +6218,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 aboutUpdateStatusText.style.color = '';
             }
             if (aboutUpdateSubText) {
-                aboutUpdateSubText.textContent = 'Tienes instalada la última versión disponible.';
+                aboutUpdateSubText.textContent = tvT('dyn.latest_installed','Tienes instalada la última versión disponible.');
             }
             if (btnAboutCheckUpdate) {
                 btnAboutCheckUpdate.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('modals.updater.btn_check_update', 'Buscar actualizaciones') : 'Buscar actualizaciones';
@@ -6239,13 +6245,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (res.update_available) {
                     openUpdateModal(res);
                 } else {
-                    addLog(`TeleVault está en su versión más reciente (${res.current_version}).`, 'info');
+                    addLog(tvT('dyn.already_latest','',{ver: res.current_version}), 'info');
                 }
             }
         } catch (err) {
             console.warn('[Updater] Error al comprobar actualización:', err);
             if (!silent) {
-                addLog(`No se pudo comprobar la actualización: ${err.message}`, 'error');
+                addLog(tvT('dyn.update_check_error','',{error: err.message}), 'error');
             }
         } finally {
             isCheckingUpdate = false;
@@ -6279,9 +6285,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 btnConfirmInstallUpdate.disabled = !canInstall;
                 btnConfirmInstallUpdate.textContent = canInstall
                     ? 'Descargar e instalar (release firmada)'
-                    : 'Instalación automática no disponible';
+                    : tvT('dyn.install_unavailable','Instalación automática no disponible');
                 btnConfirmInstallUpdate.title = canInstall
-                    ? 'Se verificará la firma Ed25519 de la release antes de instalar.'
+                    ? tvT('dyn.signature_note','Se verificará la firma Ed25519 de la release antes de instalar.')
                     : 'Falta la clave pública de firma o la release no publica assets firmados. Actualiza manualmente desde GitHub Releases.';
             }
         }

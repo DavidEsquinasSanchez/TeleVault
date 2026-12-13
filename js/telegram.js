@@ -128,13 +128,21 @@ const TelegramAPI = {
     },
 
     async restoreCloudCache() {
-        const response = await apiFetch('/cloud_cache/restore', { method: 'POST' });
+        const formData = new FormData();
+        formData.append('confirm', 'true');
+        const response = await apiFetch('/cloud_cache/restore', { method: 'POST', body: formData });
         if (!response.ok) throw new Error(await readError(response));
         return await response.json();
     },
 
     async generatePairingCode() {
         const response = await apiFetch('/cloud_cache/pairing_code', { method: 'POST' });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async rotateApiToken() {
+        const response = await apiFetch('/security/rotate_api_token', { method: 'POST' });
         if (!response.ok) throw new Error(await readError(response));
         return await response.json();
     },

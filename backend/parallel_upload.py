@@ -19,6 +19,7 @@ abrirán (se registra un aviso) y la subida seguirá por la conexión principal.
 """
 import asyncio
 import copy
+import hashlib
 import logging
 import math
 import os
@@ -43,17 +44,69 @@ MIN_PARTS_FOR_EXTRA = 40               # no compensa abrir conexiones extra para
 MAX_PART_FAILURES = 5                  # fallos seguidos de una parte en la conexión principal
 MAX_ROUNDS = 4
 EXTRA_CONNECT_TIMEOUT = 30
+MAX_CONNECTIONS = 8
+MAX_PIPELINE = 8
+PART_TIMEOUT = 180          # segundos máximos esperando la respuesta de una parte
+
+
+class UploadMutatedError(RuntimeError):
+    """El archivo cambió entre intentos o durante la subida: no mezclar partes."""
+
+
+@dataclass(frozen=True)
+class FileIdentity:
+    size: int
+    mtime_ns: int
+    sha256: str
+
+
+def compute_identity(path) -> FileIdentity:
+    """Huella completa del archivo (streaming). Pensado para asyncio.to_thread."""
+    st = os.stat(path)
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+            h.update(chunk)
+    st2 = os.stat(path)
+    if (st.st_size, st.st_mtime_ns) != (st2.st_size, st2.st_mtime_ns):
+        raise UploadMutatedError("El archivo cambió mientras se calculaba su huella")
+    return FileIdentity(size=st.st_size, mtime_ns=st.st_mtime_ns, sha256=h.hexdigest())
 
 
 @dataclass
 class UploadState:
-    """Estado reanudable de una subida (mismo file_id + partes ya enviadas)."""
+    """
+    Estado reanudable vinculado a la identidad del archivo: mismo file_id,
+    partes enviadas, huella (tamaño+mtime+SHA-256) y hash de cada parte
+    leída. Reutilizarlo con otro archivo o tras modificarlo se rechaza.
+    """
     file_id: int = field(default_factory=helpers.generate_random_long)
     done: set = field(default_factory=set)
+    identity: object = None
+    part_hashes: dict = field(default_factory=dict)
 
     def reset(self):
         self.file_id = helpers.generate_random_long()
         self.done.clear()
+        self.identity = None
+        self.part_hashes.clear()
+
+    def bind(self, identity: FileIdentity) -> None:
+        if self.identity is not None and self.identity != identity:
+            raise UploadMutatedError(
+                "El archivo cambió desde el intento anterior (tamaño, fecha o "
+                "contenido): se cancela la reanudación para no mezclar partes "
+                "de versiones distintas. Vuelve a seleccionar el archivo.")
+        self.identity = identity
+
+    def check_part(self, index: int, data: bytes) -> None:
+        digest = hashlib.sha256(data).hexdigest()
+        known = self.part_hashes.get(index)
+        if known is not None and known != digest:
+            raise UploadMutatedError(
+                f"La parte {index} cambió durante la subida: se aborta para "
+                "no mezclar versiones del archivo.")
+        self.part_hashes[index] = digest
 
 
 def _part_len(index: int, file_size: int) -> int:
@@ -102,9 +155,9 @@ async def _open_extra_sender(client):
 async def _send_part(client, sender, file_id, index, part_count, data):
     request = functions.upload.SaveBigFilePartRequest(file_id, index, part_count, data)
     if sender is None:
-        ok = await client(request)
+        ok = await asyncio.wait_for(client(request), PART_TIMEOUT)
     else:
-        ok = await client._call(sender, request)
+        ok = await asyncio.wait_for(client._call(sender, request), PART_TIMEOUT)
     if not ok:
         raise RuntimeError(f"Telegram rechazó la parte {index}")
 
@@ -128,19 +181,38 @@ async def upload_file_parallel(client, path, *, file_name=None, connections=4,
     pipeline:    partes en vuelo por conexión.
     state:       UploadState para poder reanudar tras un fallo.
     """
+    connections = max(1, min(int(connections or 1), MAX_CONNECTIONS))
+    pipeline = max(1, min(int(pipeline or 1), MAX_PIPELINE))
     file_size = os.path.getsize(path)
     file_name = file_name or os.path.basename(path)
+    state = state if state is not None else UploadState()
 
     if file_size <= BIG_FILE_THRESHOLD:
-        return await client.upload_file(path, file_name=file_name,
-                                        progress_callback=progress_callback)
+        before = os.stat(path)
+        result = await client.upload_file(path, file_name=file_name,
+                                          progress_callback=progress_callback)
+        after = os.stat(path)
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise UploadMutatedError(
+                "El archivo cambió durante la subida: vuelve a seleccionarlo "
+                "y repite la subida.")
+        return result
+
+    # Vincular el estado reanudable a este archivo concreto antes de enviar nada
+    identity = await asyncio.to_thread(compute_identity, path)
+    state.bind(identity)
+    file_size = identity.size
 
     part_count = math.ceil(file_size / PART_SIZE)
     if part_count > MAX_PARTS:
         raise ValueError(
             f"El archivo supera el límite de Telegram (~{MAX_PARTS * PART_SIZE // (1024 * 1024)} MiB)")
 
-    state = state if state is not None else UploadState()
+    invalid = [i for i in state.done if not (0 <= i < part_count)]
+    if invalid:
+        raise UploadMutatedError(
+            "El estado de reanudación contiene partes fuera de rango para "
+            "este archivo: vuelve a seleccionarlo.")
     done_bytes = sum(_part_len(i, file_size) for i in state.done)
     failures = {}
     dead = set()
@@ -159,8 +231,9 @@ async def upload_file_parallel(client, path, *, file_name=None, connections=4,
                     return
                 try:
                     data = await asyncio.to_thread(_read_part, fh, idx, file_size)
+                    state.check_part(idx, data)
                     await _send_part(client, sender, state.file_id, idx, part_count, data)
-                except asyncio.CancelledError:
+                except (asyncio.CancelledError, UploadMutatedError):
                     raise
                 except Exception as e:
                     pending.appendleft(idx)
@@ -205,6 +278,13 @@ async def upload_file_parallel(client, path, *, file_name=None, connections=4,
         if len(state.done) < part_count:
             raise RuntimeError(
                 f"No se pudo completar la subida ({len(state.done)}/{part_count} partes)")
+        # Reverificación final: si el archivo mutó durante la subida, las
+        # partes enviadas pueden ser de versiones distintas.
+        st = os.stat(path)
+        if (st.st_size, st.st_mtime_ns) != (identity.size, identity.mtime_ns):
+            raise UploadMutatedError(
+                "El archivo cambió durante la subida: se aborta para no "
+                "entregar un archivo mezclado. Vuelve a seleccionarlo.")
     finally:
         if extras:
             await asyncio.gather(*[_safe_disconnect(s) for s in extras],

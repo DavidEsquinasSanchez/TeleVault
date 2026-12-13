@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.8.0] - 2026-12-13
+
+Fase 3 del plan de corrección P0/P1: integridad de datos.
+
+### Añadido
+- **Manifiesto multipart con SHA-256:** cada parte de un archivo fragmentado
+  lleva en el caption de Telegram una línea compacta `[tvmp1:...]` con UUID
+  del archivo, índice/total, tamaño y SHA-256 de la parte y del archivo
+  completo; el mismo manifiesto se guarda en la caché local. Al descargar se
+  verifica cada parte y el hash total al unir; al copiar se valida que el
+  conjunto esté completo y sin duplicados y el manifiesto se preserva.
+  Conjuntos incompletos, duplicados ambiguos, partes de otro archivo o
+  hashes distintos se rechazan diciendo qué parte falta o falla.
+- **Compatibilidad:** los fragmentados antiguos sin manifiesto se siguen
+  pudiendo descargar/copiar, marcados como «sin verificar» en la barra
+  lateral, las colas y el log. Nunca se presentan como verificados.
+- **Rotación del token de API local** desde Configurar Bot; las sesiones
+  anteriores quedan invalidadas.
+
+### Seguridad
+- **Subida reanudable vinculada al archivo:** el estado guarda tamaño, fecha
+  y SHA-256 del archivo y el hash de cada parte leída. Si el archivo cambia
+  entre intentos o durante la subida, se aborta en vez de mezclar partes de
+  versiones distintas. Concurrencia acotada (máx. 8 conexiones × 8 en vuelo)
+  y timeout por parte.
+- **Secretos cifrados en reposo:** bot token y API hash se guardan cifrados
+  (Fernet) en `config.json`; la clave local vive en `.secrets_key` con
+  permisos restrictivos, fuera de `config.json`. La migración desde texto
+  plano es transparente al arrancar. Archivos sensibles con permisos 0600.
+- **Redacción de logs completa:** se ocultan también los secretos que vienen
+  de `config.json` y el token de API, no solo los de `.env`.
+- **Restauración de caché segura:** límite de 50 MB, esquema estricto,
+  backup previo de la caché actual y confirmación explícita en la interfaz
+  local antes de reemplazar. El comando `/restore` del bot solo descarga y
+  valida la copia y la deja pendiente de confirmación local; la restauración
+  automática al arrancar solo actúa si no hay caché local. Una copia
+  malformada o ajena nunca toca la caché vigente.
+
+### Tests
+- Nuevos tests de manifiesto multipart (ida y vuelta, parte que falta,
+  duplicada, mezclada o corrupta), `UploadState` mutado, cifrado/migración
+  de secretos y restauración malformada.
+
 ## [3.7.2] - 2026-12-13
 
 Fase 2 del plan de corrección P0/P1: actualizador firmado y transaccional.

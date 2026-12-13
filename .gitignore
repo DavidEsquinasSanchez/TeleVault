@@ -44,3 +44,11 @@ backend/.api_token
 # Staging/backup temporales del actualizador
 .update-staging-*/
 .update-backup-*/
+
+# Clave local de cifrado de secretos y copias de caché
+.secrets_key
+backend/.secrets_key
+topics_cache.pending.json
+backend/topics_cache.pending.json
+topics_cache.backup-*.json
+backend/topics_cache.backup-*.json

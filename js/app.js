@@ -1,16 +1,44 @@
 // js/app.js
 
+const LOG_MAX_LINES = 500;
 window.addLog = function(msg, type = 'info') {
     const consoleEl = document.getElementById('logConsole');
     if (!consoleEl) return;
-
+    // Pausa de autoscroll: solo seguir si el usuario ya estaba abajo.
+    const stickToBottom = consoleEl.scrollHeight - consoleEl.scrollTop
+        - consoleEl.clientHeight < 40;
     const time = new Date().toLocaleTimeString();
     const div = document.createElement('div');
     div.className = `log-msg-${type}`;
     div.textContent = `[${time}] ${msg}`;
-
     consoleEl.appendChild(div);
-    consoleEl.scrollTop = consoleEl.scrollHeight;
+    while (consoleEl.children.length > LOG_MAX_LINES) {
+        consoleEl.removeChild(consoleEl.firstChild);
+    }
+    if (stickToBottom) consoleEl.scrollTop = consoleEl.scrollHeight;
+};
+
+window.TeleVaultPerf = {
+    debounce(fn, wait = 150) {
+        let timer = null;
+        return function (...args) {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), wait);
+        };
+    },
+    // Render por lotes para listas grandes sin bloquear el hilo principal.
+    renderChunked(items, batchSize, renderItem, done) {
+        let index = 0;
+        const step = () => {
+            const end = Math.min(index + batchSize, items.length);
+            for (; index < end; index++) renderItem(items[index], index);
+            if (index < items.length) {
+                if (window.requestIdleCallback) requestIdleCallback(step, { timeout: 100 });
+                else setTimeout(step, 0);
+            } else if (done) done();
+        };
+        step();
+    },
 };
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -1410,7 +1438,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                         const videoList = document.createElement('ul');
                         videoList.className = 'video-list';
-                        videos.forEach(v => {
+                        let videoListBuilt = false;
+                        const buildVideoList = () => {
+                        if (videoListBuilt) return;
+                        videoListBuilt = true;
+                        const LAZY_VIDEO_LIMIT = 200;
+                        const renderVideos = (list) => list.forEach(v => {
                             const li = document.createElement('li');
                             li.className = 'video-item';
 
@@ -1436,10 +1469,27 @@ document.addEventListener('DOMContentLoaded', async () => {
                             li.append(vTitle, btnDlVideo);
                             videoList.appendChild(li);
                         });
+                        renderVideos(videos.slice(0, LAZY_VIDEO_LIMIT));
+                        if (videos.length > LAZY_VIDEO_LIMIT) {
+                            const moreLi = document.createElement('li');
+                            const btnMore = document.createElement('button');
+                            btnMore.type = 'button';
+                            btnMore.className = 'btn-show-more-videos';
+                            btnMore.textContent = `Mostrar los ${videos.length - LAZY_VIDEO_LIMIT} restantes`;
+                            btnMore.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                renderVideos(videos.slice(LAZY_VIDEO_LIMIT));
+                                moreLi.remove();
+                            });
+                            moreLi.appendChild(btnMore);
+                            videoList.appendChild(moreLi);
+                        }
+                        };
 
                         subItem.append(row, videoList);
 
                         const setExpanded = (open) => {
+                            if (open) buildVideoList();
                             subItem.classList.toggle('expanded', open);
                             row.setAttribute('aria-expanded', String(open));
                             if (open) expandedTopics.add(key); else expandedTopics.delete(key);
@@ -2903,7 +2953,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (prog.queue && Array.isArray(prog.queue)) {
             syncQueueItems();
-            renderDownloadsTable(prog);
+            // Repintado de tabla como máximo 4 veces/s durante el progreso.
+            const nowMs = Date.now();
+            if (!applyDownloadProgressData._lastRender
+                    || nowMs - applyDownloadProgressData._lastRender >= 250
+                    || !prog.active) {
+                applyDownloadProgressData._lastRender = nowMs;
+                renderDownloadsTable(prog);
+            }
             updateBadges();
             checkDownloadButtonState();
         }
@@ -3365,7 +3422,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (copySourceSearch) {
-        copySourceSearch.addEventListener('input', renderCopySourceVideosBox);
+        copySourceSearch.addEventListener('input', window.TeleVaultPerf.debounce(renderCopySourceVideosBox, 150));
     }
 
     if (btnCopySelectVisible) {
@@ -7191,10 +7248,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnAuditFilterUploaded) btnAuditFilterUploaded.addEventListener('click', () => setAuditFilter('uploaded'));
 
     if (inputAuditSearch) {
-        inputAuditSearch.addEventListener('input', () => {
+        inputAuditSearch.addEventListener('input', window.TeleVaultPerf.debounce(() => {
             auditSearchQuery = inputAuditSearch.value;
             renderAuditTable();
-        });
+        }, 150));
     }
 
     if (btnAuditSelectAll) {

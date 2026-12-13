@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.10.0] - 2026-12-13
+
+### Mejorado
+- **Rendimiento con bibliotecas grandes:** los vídeos de un tema del
+  sidebar solo se construyen al expandirlo (antes se creaba el DOM de
+  miles de vídeos aunque estuvieran colapsados) y se muestran 200 de
+  inicio con botón para el resto. Log de interfaz con límite de 500
+  líneas y autoscroll que se pausa si el usuario sube a leer. Debounce
+  en búsqueda de auditoría y de copias. Repintado de la tabla de
+  descargas durante el progreso limitado a 4 veces por segundo.
+
 ## [3.9.2] - 2026-12-13
 
 ### Corregido

@@ -126,6 +126,7 @@ class MainHelpersTests(unittest.TestCase):
         main.client = FakeClient()
         main.TELEGRAM_REQUEST_TIMEOUT = 0.05
         main.TELEGRAM_REQUEST_ATTEMPTS = 2
+        main._scan_consecutive_timeouts = 0
         try:
             with self.assertRaises(asyncio.TimeoutError):
                 asyncio.run(main.get_messages_by_ids(object(), [1, 2]))
@@ -133,6 +134,7 @@ class MainHelpersTests(unittest.TestCase):
             main.client = original_client
             main.TELEGRAM_REQUEST_TIMEOUT = original_timeout
             main.TELEGRAM_REQUEST_ATTEMPTS = original_attempts
+            main._scan_consecutive_timeouts = 0
         self.assertEqual(len(calls), 2)
 
     def test_spawn_task_registered(self):

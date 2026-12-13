@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.9.2] - 2026-12-13
+
+### Corregido
+- **Cortocircuito de escaneo:** si Telegram deja de responder, tras 3
+  timeouts seguidos la sincronización se aborta y usa la caché, en vez de
+  reintentar lote a lote durante horas con el indicador de sincronizando
+  encendido. El backfill de tamaños también se detiene ante timeouts.
+
 ## [3.9.1] - 2026-12-13
 
 ### Corregido

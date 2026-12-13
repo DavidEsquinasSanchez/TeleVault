@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.15.0] - 2026-12-13
+
+### Añadido
+- **i18n completa:** guía integrada bilingüe ES/EN (`data-i18n-html` con
+  HTML estático propio del diccionario) y mensajes dinámicos de la
+  interfaz por claves `dyn.*` con parámetros, en vez de texto español
+  hardcodeado. Test de paridad de claves ES/EN y de claves referenciadas
+  sin definir.
+
 ## [3.14.0] - 2026-12-13
 
 ### Añadido

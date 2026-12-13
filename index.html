@@ -804,7 +804,7 @@
             <div class="modal-channels-header">
                 <div class="modal-guide-title-box">
                     <h3 id="guideModalTitle" data-i18n="modals.guide.title">📖 Guía de Configuración y Uso</h3>
-                    <p class="modal-guide-subtitle">Aprende paso a paso cómo vincular tu bot, obtener tus claves de Telegram y gestionar tus canales en TeleVault.</p>
+                    <p class="modal-guide-subtitle" data-i18n-html="modals.guide.p0">Aprende paso a paso cómo vincular tu bot, obtener tus claves de Telegram y gestionar tus canales en TeleVault.</p>
                 </div>
                 <button type="button" id="btnCloseGuideModal" class="btn-modal-close" title="Cerrar" data-i18n-title="modals.close" aria-label="Cerrar ventana" data-i18n-aria-label="modals.close">✕</button>
             </div>
@@ -826,7 +826,7 @@
                         <div class="guide-item-content hidden" id="guideContentBotFather">
                             <div class="guide-callout info">
                                 <strong>💡 ¿Para qué sirve esto?</strong>
-                                <p>El bot de Telegram es el motor que TeleVault utiliza para comunicarse con los servidores de Telegram. Actúa como tu asistente automatizado para enviar vídeos, organizar temas/foros y transferir archivos de forma rápida y segura sin requerir tu sesión personal de usuario. Su <strong>HTTP API Token</strong> es la llave de acceso indispensable que autoriza a TeleVault a trabajar en tu nombre.</p>
+                                <p data-i18n-html="modals.guide.p1">El bot de Telegram es el motor que TeleVault utiliza para comunicarse con los servidores de Telegram. Actúa como tu asistente automatizado para enviar vídeos, organizar temas/foros y transferir archivos de forma rápida y segura sin requerir tu sesión personal de usuario. Su <strong>HTTP API Token</strong> es la llave de acceso indispensable que autoriza a TeleVault a trabajar en tu nombre.</p>
                             </div>
 
                             <div class="guide-steps-list">
@@ -834,49 +834,49 @@
                                     <span class="guide-step-circle">1</span>
                                     <div class="guide-step-body">
                                         <strong>Abre Telegram y busca al bot oficial:</strong>
-                                        <p>En el buscador de Telegram escribe <code>@BotFather</code> (asegúrate de que tenga la insignia azul de cuenta verificada oficial) o haz clic en <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">t.me/BotFather</a>.</p>
+                                        <p data-i18n-html="modals.guide.p2">En el buscador de Telegram escribe <code>@BotFather</code> (asegúrate de que tenga la insignia azul de cuenta verificada oficial) o haz clic en <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">t.me/BotFather</a>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">2</span>
                                     <div class="guide-step-body">
                                         <strong>Inicia la conversación:</strong>
-                                        <p>Pulsa el botón <strong>Iniciar</strong> o envía el mensaje <code>/start</code>.</p>
+                                        <p data-i18n-html="modals.guide.p3">Pulsa el botón <strong>Iniciar</strong> o envía el mensaje <code>/start</code>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">3</span>
                                     <div class="guide-step-body">
                                         <strong>Crea el nuevo bot:</strong>
-                                        <p>Envía el comando <code>/newbot</code>.</p>
+                                        <p data-i18n-html="modals.guide.p4">Envía el comando <code>/newbot</code>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">4</span>
                                     <div class="guide-step-body">
                                         <strong>Asigna un nombre visible:</strong>
-                                        <p>BotFather te preguntará cómo se llamará tu bot. Escribe el nombre que prefieras (por ejemplo: <em>Mi Servidor TeleVault</em> o <em>TeleVault Bot</em>).</p>
+                                        <p data-i18n-html="modals.guide.p5">BotFather te preguntará cómo se llamará tu bot. Escribe el nombre que prefieras (por ejemplo: <em>Mi Servidor TeleVault</em> o <em>TeleVault Bot</em>).</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">5</span>
                                     <div class="guide-step-body">
                                         <strong>Elige un nombre de usuario (@username):</strong>
-                                        <p>Debe ser único en todo Telegram y terminar obligatoriamente en <code>bot</code> (por ejemplo: <code>mi_televault_bot</code> o <code>TeleVault2026_bot</code>).</p>
+                                        <p data-i18n-html="modals.guide.p6">Debe ser único en todo Telegram y terminar obligatoriamente en <code>bot</code> (por ejemplo: <code>mi_televault_bot</code> o <code>TeleVault2026_bot</code>).</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">6</span>
                                     <div class="guide-step-body">
                                         <strong>Copia el HTTP API Token:</strong>
-                                        <p>BotFather te felicitará y te enviará un token con formato similar a: <br><code>7890123456:AAFlk9-abcdef1234567890XYZ</code>. Cópialo al portapapeles.</p>
+                                        <p data-i18n-html="modals.guide.p7">BotFather te felicitará y te enviará un token con formato similar a: <br><code>7890123456:AAFlk9-abcdef1234567890XYZ</code>. Cópialo al portapapeles.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">7</span>
                                     <div class="guide-step-body">
                                         <strong>Pégalo en TeleVault:</strong>
-                                        <p>Haz clic en el botón superior <strong>🤖 Configurar Bot</strong> de TeleVault, pega el Token en la casilla y pulsa <strong>Guardar y Conectar</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p8">Haz clic en el botón superior <strong>🤖 Configurar Bot</strong> de TeleVault, pega el Token en la casilla y pulsa <strong>Guardar y Conectar</strong>.</p>
                                     </div>
                                 </div>
                             </div>
@@ -904,7 +904,7 @@
                         <div class="guide-item-content hidden" id="guideContentApiKeys">
                             <div class="guide-callout info">
                                 <strong>💡 ¿Para qué sirve esto?</strong>
-                                <p>El <code>API ID</code> y <code>API HASH</code> son credenciales de desarrollador del protocolo MTProto nativo de Telegram. Permiten a TeleVault utilizar la librería de alto rendimiento Telethon, posibilitando descargas masivas en paralelo de archivos grandes (de hasta 2 GB) a máxima velocidad y gestión avanzada de temas en foros. Aunque TeleVault incluye claves predeterminadas del sistema para funcionar directamente, configurar tus propias claves personales evita limitaciones globales de ancho de banda y garantiza máxima velocidad y estabilidad.</p>
+                                <p data-i18n-html="modals.guide.p9">El <code>API ID</code> y <code>API HASH</code> son credenciales de desarrollador del protocolo MTProto nativo de Telegram. Permiten a TeleVault utilizar la librería de alto rendimiento Telethon, posibilitando descargas masivas en paralelo de archivos grandes (de hasta 2 GB) a máxima velocidad y gestión avanzada de temas en foros. Aunque TeleVault incluye claves predeterminadas del sistema para funcionar directamente, configurar tus propias claves personales evita limitaciones globales de ancho de banda y garantiza máxima velocidad y estabilidad.</p>
                             </div>
 
                             <div class="guide-steps-list">
@@ -912,35 +912,35 @@
                                     <span class="guide-step-circle">1</span>
                                     <div class="guide-step-body">
                                         <strong>Entra en la web oficial de Telegram:</strong>
-                                        <p>Abre tu navegador y accede a <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">https://my.telegram.org</a>.</p>
+                                        <p data-i18n-html="modals.guide.p10">Abre tu navegador y accede a <a href="https://my.telegram.org" target="_blank" rel="noopener noreferrer">https://my.telegram.org</a>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">2</span>
                                     <div class="guide-step-body">
                                         <strong>Inicia sesión con tu número de teléfono:</strong>
-                                        <p>Introduce tu número incluyendo el prefijo internacional de tu país (ejemplo: <code>+34600123456</code>) y pulsa <strong>Next</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p11">Introduce tu número incluyendo el prefijo internacional de tu país (ejemplo: <code>+34600123456</code>) y pulsa <strong>Next</strong>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">3</span>
                                     <div class="guide-step-body">
                                         <strong>Introduce el código de confirmación:</strong>
-                                        <p>Telegram te enviará un mensaje de servicio dentro de tu aplicación de Telegram con un código alfanumérico. Cópialo, pégalo en la página web y pulsa <strong>Sign In</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p12">Telegram te enviará un mensaje de servicio dentro de tu aplicación de Telegram con un código alfanumérico. Cópialo, pégalo en la página web y pulsa <strong>Sign In</strong>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">4</span>
                                     <div class="guide-step-body">
                                         <strong>Accede a las herramientas de desarrollo:</strong>
-                                        <p>En el menú principal de la web, haz clic sobre <strong>API development tools</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p13">En el menú principal de la web, haz clic sobre <strong>API development tools</strong>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">5</span>
                                     <div class="guide-step-body">
                                         <strong>Crea tu aplicación (solo la primera vez):</strong>
-                                        <p>Rellena el formulario con datos sencillos:
+                                        <p data-i18n-html="modals.guide.p14">Rellena el formulario con datos sencillos:
                                         <br>• <strong>App title:</strong> <code>TeleVault</code>
                                         <br>• <strong>Short name:</strong> <code>televault</code>
                                         <br>• <strong>Platform:</strong> selecciona <code>Desktop</code>
@@ -951,7 +951,7 @@
                                     <span class="guide-step-circle">6</span>
                                     <div class="guide-step-body">
                                         <strong>Copia tus credenciales generadas:</strong>
-                                        <p>Verás en pantalla tus dos claves personales:
+                                        <p data-i18n-html="modals.guide.p15">Verás en pantalla tus dos claves personales:
                                         <br>• <strong>App api_id:</strong> un número entero (ej: <code>28495021</code>)
                                         <br>• <strong>App api_hash:</strong> una cadena hexadecimal de 32 caracteres (ej: <code>a1b2c3d4e5f67890abcdef1234567890</code>)</p>
                                     </div>
@@ -960,7 +960,7 @@
                                     <span class="guide-step-circle">7</span>
                                     <div class="guide-step-body">
                                         <strong>Guárdalas en TeleVault:</strong>
-                                        <p>Ve a <strong>🤖 Configurar Bot</strong>, despliega <em>"Opciones avanzadas (API ID / API Hash opcionales)"</em>, introduce ambos campos y pulsa <strong>Guardar y Conectar</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p16">Ve a <strong>🤖 Configurar Bot</strong>, despliega <em>"Opciones avanzadas (API ID / API Hash opcionales)"</em>, introduce ambos campos y pulsa <strong>Guardar y Conectar</strong>.</p>
                                     </div>
                                 </div>
                             </div>
@@ -988,7 +988,7 @@
                         <div class="guide-item-content hidden" id="guideContentChannels">
                             <div class="guide-callout info">
                                 <strong>💡 ¿Para qué sirve esto?</strong>
-                                <p>Por motivos de privacidad y seguridad de Telegram, los bots no pueden publicar vídeos, crear foros ni leer mensajes en canales o grupos salvo que un administrador humano los añada y les otorgue permisos explícitos de <strong>Administrador</strong>. Este paso es imprescindible para que TeleVault pueda listar tus temas, subir contenido y organizar tus temporadas y películas.</p>
+                                <p data-i18n-html="modals.guide.p17">Por motivos de privacidad y seguridad de Telegram, los bots no pueden publicar vídeos, crear foros ni leer mensajes en canales o grupos salvo que un administrador humano los añada y les otorgue permisos explícitos de <strong>Administrador</strong>. Este paso es imprescindible para que TeleVault pueda listar tus temas, subir contenido y organizar tus temporadas y películas.</p>
                             </div>
 
                             <div class="guide-steps-list">
@@ -996,28 +996,28 @@
                                     <span class="guide-step-circle">1</span>
                                     <div class="guide-step-body">
                                         <strong>Abre tu canal o grupo en Telegram:</strong>
-                                        <p>Entra en el canal o grupo donde deseas que TeleVault suba o descargue contenido.</p>
+                                        <p data-i18n-html="modals.guide.p18">Entra en el canal o grupo donde deseas que TeleVault suba o descargue contenido.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">2</span>
                                     <div class="guide-step-body">
                                         <strong>Abre la lista de administradores:</strong>
-                                        <p>Pulsa en el título superior del canal ➔ haz clic en editar (icono de lápiz o tres puntos) ➔ selecciona <strong>Administradores</strong> ➔ <strong>Añadir Administrador</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p19">Pulsa en el título superior del canal ➔ haz clic en editar (icono de lápiz o tres puntos) ➔ selecciona <strong>Administradores</strong> ➔ <strong>Añadir Administrador</strong>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">3</span>
                                     <div class="guide-step-body">
                                         <strong>Busca y selecciona a tu bot:</strong>
-                                        <p>Escribe el <code>@username</code> de tu bot (el que creaste en el paso 1 con @BotFather) y elígelo en la lista de resultados.</p>
+                                        <p data-i18n-html="modals.guide.p20">Escribe el <code>@username</code> de tu bot (el que creaste en el paso 1 con @BotFather) y elígelo en la lista de resultados.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">4</span>
                                     <div class="guide-step-body">
                                         <strong>Activa los permisos requeridos:</strong>
-                                        <p>Marca las casillas:
+                                        <p data-i18n-html="modals.guide.p21">Marca las casillas:
                                         <br>• <strong>Publicar mensajes</strong> (Post messages)
                                         <br>• <strong>Editar mensajes</strong> (Edit messages)
                                         <br>• En grupos/supergrupos con temas: <strong>Gestionar temas</strong> (Manage topics)
@@ -1028,7 +1028,7 @@
                                     <span class="guide-step-circle">5</span>
                                     <div class="guide-step-body">
                                         <strong>Para canales PRIVADOS (Paso muy recomendado):</strong>
-                                        <p>Como Telegram no permite a los bots inspeccionar enlaces de invitación (<code>t.me/+...</code>), para añadir un canal privado:
+                                        <p data-i18n-html="modals.guide.p22">Como Telegram no permite a los bots inspeccionar enlaces de invitación (<code>t.me/+...</code>), para añadir un canal privado:
                                         <br>• <strong>Método 1 (Automático):</strong> Escribe cualquier mensaje en el canal (ej: <code>hola</code>) y en TeleVault (icono ⚙️ de Canales) pulsa <strong>"🔍 Detectar canales del bot"</strong>. Aparecerá en las sugerencias listo para añadir con 1 clic.
                                         <br>• <strong>Método 2 (Enlace directo):</strong> En Telegram, haz clic derecho sobre cualquier mensaje del canal ➔ <em>Copiar enlace del mensaje</em> (con formato <code>https://t.me/c/...</code>) y pégalo en TeleVault.</p>
                                     </div>
@@ -1037,7 +1037,7 @@
                                     <span class="guide-step-circle">6</span>
                                     <div class="guide-step-body">
                                         <strong>Para canales PÚBLICOS:</strong>
-                                        <p>Simplemente introduce <code>@nombre_del_canal</code> o pega el enlace público en TeleVault (icono ⚙️ de Canales) y pulsa <strong>➕ Añadir</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p23">Simplemente introduce <code>@nombre_del_canal</code> o pega el enlace público en TeleVault (icono ⚙️ de Canales) y pulsa <strong>➕ Añadir</strong>.</p>
                                     </div>
                                 </div>
                             </div>
@@ -1065,9 +1065,9 @@
                         <div class="guide-item-content hidden" id="guideContentTopicsGroup">
                             <div class="guide-callout info">
                                 <strong>💡 ¿Por qué es la mejor forma para organizar tu contenido?</strong>
-                                <p>Los <strong>grupos con temas (foros de Telegram)</strong> son la opción más potente y limpia para estructurar tu biblioteca multimedia en TeleVault:</p>
-                                <p style="margin-top: 6px;">• <strong>Para Series:</strong> Es la mejor forma para organizar las series, ya que dentro del grupo con temas cada tema debería ser una <strong>serie y temporada</strong> concreta (por ejemplo: <em>Los anillos de poder - Temporada 1</em>, <em>La Casa del Dragón - Temporada 2</em>). De este modo, todos los episodios quedan ordenados cronológicamente y agrupados de forma impecable en su propio hilo.</p>
-                                <p style="margin-top: 6px;">• <strong>Para Películas:</strong> Aunque las películas pueden subirse a canales directos sin temas, los grupos con temas se pueden usar siempre que se quieran <strong>agrupar películas por temáticas</strong> (por ejemplo: <em>Películas de El Señor de los Anillos</em>, <em>Saga Star Wars</em>, <em>Trilogía El Padrino</em>) o por la agrupación personalizada que prefiera el usuario (por directores, géneros, estrenos del año, etc.).</p>
+                                <p data-i18n-html="modals.guide.p24">Los <strong>grupos con temas (foros de Telegram)</strong> son la opción más potente y limpia para estructurar tu biblioteca multimedia en TeleVault:</p>
+                                <p style="margin-top: 6px;" data-i18n-html="modals.guide.p25">• <strong>Para Series:</strong> Es la mejor forma para organizar las series, ya que dentro del grupo con temas cada tema debería ser una <strong>serie y temporada</strong> concreta (por ejemplo: <em>Los anillos de poder - Temporada 1</em>, <em>La Casa del Dragón - Temporada 2</em>). De este modo, todos los episodios quedan ordenados cronológicamente y agrupados de forma impecable en su propio hilo.</p>
+                                <p style="margin-top: 6px;" data-i18n-html="modals.guide.p26">• <strong>Para Películas:</strong> Aunque las películas pueden subirse a canales directos sin temas, los grupos con temas se pueden usar siempre que se quieran <strong>agrupar películas por temáticas</strong> (por ejemplo: <em>Películas de El Señor de los Anillos</em>, <em>Saga Star Wars</em>, <em>Trilogía El Padrino</em>) o por la agrupación personalizada que prefiera el usuario (por directores, géneros, estrenos del año, etc.).</p>
                             </div>
 
                             <div class="guide-steps-list">
@@ -1075,21 +1075,21 @@
                                     <span class="guide-step-circle">1</span>
                                     <div class="guide-step-body">
                                         <strong>Crear un nuevo grupo en Telegram:</strong>
-                                        <p>En la aplicación de Telegram (escritorio o móvil), abre el menú principal ➔ selecciona <strong>Nuevo grupo</strong>. Asígnale un nombre descriptivo (por ejemplo: <em>NigroServer - Series</em> o <em>NigroServer - Películas por Colecciones</em>) y añade a tu bot o a un contacto para crearlo.</p>
+                                        <p data-i18n-html="modals.guide.p27">En la aplicación de Telegram (escritorio o móvil), abre el menú principal ➔ selecciona <strong>Nuevo grupo</strong>. Asígnale un nombre descriptivo (por ejemplo: <em>NigroServer - Series</em> o <em>NigroServer - Películas por Colecciones</em>) y añade a tu bot o a un contacto para crearlo.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">2</span>
                                     <div class="guide-step-body">
                                         <strong>Activar la función de «Temas» (convertir el grupo en Foro):</strong>
-                                        <p>Entra en los ajustes del grupo recién creado pulsando en su título superior ➔ Editar (icono de lápiz o menú de tres puntos) ➔ <strong>Ajustes del grupo</strong> / <strong>Tipo de grupo</strong> ➔ Activa la opción <strong>Temas</strong> (Topics / Foros). Guarda los cambios. A partir de este momento, el grupo funcionará como un foro con pestañas individuales para cada tema.</p>
+                                        <p data-i18n-html="modals.guide.p28">Entra en los ajustes del grupo recién creado pulsando en su título superior ➔ Editar (icono de lápiz o menú de tres puntos) ➔ <strong>Ajustes del grupo</strong> / <strong>Tipo de grupo</strong> ➔ Activa la opción <strong>Temas</strong> (Topics / Foros). Guarda los cambios. A partir de este momento, el grupo funcionará como un foro con pestañas individuales para cada tema.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">3</span>
                                     <div class="guide-step-body">
                                         <strong>Nombrar los temas para Series y Películas:</strong>
-                                        <p>• <strong>En Series:</strong> Nombra cada tema con el formato recomendado: <code>Nombre de la Serie - Temporada X</code> (ejemplo: <code>Los anillos de poder - Temporada 1</code>).
+                                        <p data-i18n-html="modals.guide.p29">• <strong>En Series:</strong> Nombra cada tema con el formato recomendado: <code>Nombre de la Serie - Temporada X</code> (ejemplo: <code>Los anillos de poder - Temporada 1</code>).
                                         <br>• <strong>En Películas:</strong> Si deseas agrupar películas por temática, crea temas como <code>Películas de El señor de los anillos</code>, <code>Saga Harry Potter</code> o cualquier criterio que desees.</p>
                                     </div>
                                 </div>
@@ -1097,14 +1097,14 @@
                                     <span class="guide-step-circle">4</span>
                                     <div class="guide-step-body">
                                         <strong>Añadir a tu bot como Administrador del grupo con permisos de temas:</strong>
-                                        <p>En los ajustes del grupo, ve a <strong>Administradores</strong> ➔ <strong>Añadir Administrador</strong> ➔ Selecciona a tu bot y asegúrate de marcar los permisos de <strong>Gestionar temas</strong> (Manage topics), <strong>Publicar mensajes</strong> y <strong>Editar mensajes</strong>.</p>
+                                        <p data-i18n-html="modals.guide.p30">En los ajustes del grupo, ve a <strong>Administradores</strong> ➔ <strong>Añadir Administrador</strong> ➔ Selecciona a tu bot y asegúrate de marcar los permisos de <strong>Gestionar temas</strong> (Manage topics), <strong>Publicar mensajes</strong> y <strong>Editar mensajes</strong>.</p>
                                     </div>
                                 </div>
                                 <div class="guide-step-row">
                                     <span class="guide-step-circle">5</span>
                                     <div class="guide-step-body">
                                         <strong>Vincular el grupo y crear temas directamente desde TeleVault:</strong>
-                                        <p>Registra el grupo en TeleVault desde el icono ⚙️ de Canales. ¡No necesitas crear los temas a mano en Telegram! Al seleccionar la categoría del grupo en TeleVault y marcar la casilla <strong>¿Serie nueva?</strong>, puedes escribir el nombre de la serie y su temporada y pulsar <strong>➕ Crear Tema</strong>; TeleVault lo creará automáticamente en Telegram y lo dejará seleccionado para subir los episodios.</p>
+                                        <p data-i18n-html="modals.guide.p31">Registra el grupo en TeleVault desde el icono ⚙️ de Canales. ¡No necesitas crear los temas a mano en Telegram! Al seleccionar la categoría del grupo en TeleVault y marcar la casilla <strong>¿Serie nueva?</strong>, puedes escribir el nombre de la serie y su temporada y pulsar <strong>➕ Crear Tema</strong>; TeleVault lo creará automáticamente en Telegram y lo dejará seleccionado para subir los episodios.</p>
                                     </div>
                                 </div>
                             </div>

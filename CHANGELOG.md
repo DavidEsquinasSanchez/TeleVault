@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.16.1] - 2026-12-13
+
+### Actualizado
+- **Dependencias (Dependabot):** Telethon 1.46.0, cryptography >=51,<52,
+  uvicorn >=0.54, python-multipart >=0.0.32 y cryptg opcional >=0.5.2,
+  con `requirements.lock` universal regenerado con hashes y verificado
+  con instalación limpia `--require-hashes`.
+- Pendiente manual: actualizar GitHub Actions a v7
+  (checkout/setup-node/setup-python) en `.github/workflows/ci.yml`;
+  Muse no tiene permiso de workflows. El workflow de paquete Windows
+  propuesto ya usa v7.
+
 ## [3.16.0] - 2026-12-13
 
 ### Añadido

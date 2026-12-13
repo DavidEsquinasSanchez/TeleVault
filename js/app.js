@@ -1334,6 +1334,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                             vTitle.className = 'video-item-title';
                             vTitle.textContent = v;
                             vTitle.title = v;
+                            markVideoIntegrity(vTitle, grupo, v);
 
                             const btnDlVideo = document.createElement('button');
                             btnDlVideo.type = 'button';
@@ -1394,6 +1395,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     vTitle.className = 'video-item-title';
                     vTitle.textContent = v;
                     vTitle.title = v;
+                    markVideoIntegrity(vTitle, grupo, v);
                     li.appendChild(vTitle);
 
                     if (isReorderMode) {
@@ -2209,6 +2211,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                 : (hasAnyItems
                     ? (window.TeleVaultI18n ? window.TeleVaultI18n.t('downloads.clear_all_title', 'Vaciar todos los archivos de la tabla de descargas') : 'Vaciar todos los archivos de la tabla de descargas')
                     : '');
+        }
+    }
+
+
+    function markVideoIntegrity(vTitle, grupo, videoName) {
+        const integrity = (grupo && grupo.video_integrity) || {};
+        const base = getCleanVideoBaseName(videoName);
+        if (integrity[base] === 'unverified') {
+            vTitle.textContent = `${videoName} ⚠ sin verificar`;
+            vTitle.title = `${videoName} — fragmentado antiguo sin manifiesto de integridad`;
+        } else if (integrity[base] === 'verified') {
+            vTitle.title = `${videoName} — integridad verificable (manifiesto SHA-256)`;
         }
     }
 
@@ -5476,6 +5490,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (btnRestoreCloudBackup) {
         btnRestoreCloudBackup.addEventListener('click', async () => {
+            if (!confirm('¿Restaurar la copia de la nube? Reemplazará la caché local actual (se guardará un backup previo en disco).')) return;
             btnRestoreCloudBackup.disabled = true;
             showBotFeedback('Restaurando copia desde Telegram...', 'info');
             try {
@@ -5488,6 +5503,22 @@ document.addEventListener('DOMContentLoaded', async () => {
                 showBotFeedback(`Error al restaurar copia: ${err.message}`, 'error');
             } finally {
                 btnRestoreCloudBackup.disabled = false;
+            }
+        });
+    }
+
+    const btnRotateApiToken = document.getElementById('btnRotateApiToken');
+    if (btnRotateApiToken) {
+        btnRotateApiToken.addEventListener('click', async () => {
+            if (!confirm('¿Rotar el token de la API local? Las sesiones anteriores quedarán invalidadas.')) return;
+            btnRotateApiToken.disabled = true;
+            try {
+                const res = await window.TelegramAPI.rotateApiToken();
+                showBotFeedback(res.message || 'Token de API rotado.', 'success');
+            } catch (err) {
+                showBotFeedback(`Error al rotar el token: ${err.message}`, 'error');
+            } finally {
+                btnRotateApiToken.disabled = false;
             }
         });
     }

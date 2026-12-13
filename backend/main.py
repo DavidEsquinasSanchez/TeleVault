@@ -31,7 +31,30 @@ from starlette.datastructures import MutableHeaders
 from telethon import TelegramClient, errors, events, functions, types, utils
 from telethon.tl.functions.messages import CheckChatInviteRequest
 
-from parallel_upload import UploadState, upload_file_parallel
+from parallel_upload import UploadMutatedError, UploadState, upload_file_parallel
+
+try:
+    from backend.multipart import (
+        MultipartError, PartMeta, build_caption, compute_split_manifest,
+        join_parts, parse_caption_meta, validate_part_set, verify_part_file,
+    )
+    from backend.secrets_store import (
+        SecretsError, collect_secrets, config_has_plaintext_secrets,
+        protect_config, redact, restore_cache_bytes, restrict_permissions,
+        unprotect_config, validate_cache_data, write_private_json,
+        write_private_text,
+    )
+except ImportError:
+    from multipart import (
+        MultipartError, PartMeta, build_caption, compute_split_manifest,
+        join_parts, parse_caption_meta, validate_part_set, verify_part_file,
+    )
+    from secrets_store import (
+        SecretsError, collect_secrets, config_has_plaintext_secrets,
+        protect_config, redact, restore_cache_bytes, restrict_permissions,
+        unprotect_config, validate_cache_data, write_private_json,
+        write_private_text,
+    )
 
 try:
     from backend.updater import (
@@ -110,7 +133,7 @@ SCAN_BATCH = 100            # IDs por petición
 SCAN_MIN_INTERVAL = 0.15    # pausa mínima entre peticiones de escaneo (compartida por todos los canales)
 EMPTY_BATCHES_TO_STOP = 3
 FALLBACK_MAX_ID = 3000      # solo para sembrar temas cuando no hay caché
-SCAN_VERSION = 4            # súbelo para forzar un reescaneo completo de mensajes
+SCAN_VERSION = 5            # súbelo para forzar un reescaneo completo de mensajes
 
 # Rutas (por defecto junto a este archivo; el frontend está en la carpeta superior)
 BASE_DIR = Path(__file__).resolve().parent
@@ -239,16 +262,22 @@ def purge_download_temps(extra_dirs=None) -> None:
 # ---------------------------------------------------------------------------
 # LOGGING (consola + archivo con rotación, con los secretos ocultos)
 # ---------------------------------------------------------------------------
+_known_secrets = set()
+
+
+def _remember_secrets(*values):
+    for v in collect_secrets(*values):
+        _known_secrets.add(v)
+
+
 def _secrets():
-    return [s for s in (BOT_TOKEN, API_HASH) if s and "PON_AQUI" not in s]
+    return collect_secrets(BOT_TOKEN, API_HASH, globals().get("API_TOKEN", ""),
+                           *_known_secrets)
 
 
 class RedactingFormatter(logging.Formatter):
     def format(self, record):
-        text = super().format(record)
-        for secret in _secrets():
-            text = text.replace(secret, "***")
-        return text
+        return redact(super().format(record), _secrets())
 
 
 def setup_logging():
@@ -273,10 +302,7 @@ log = logging.getLogger("nigro")
 
 
 def public_error(exc: BaseException) -> str:
-    text = str(exc) or exc.__class__.__name__
-    for secret in _secrets():
-        text = text.replace(secret, "***")
-    return text
+    return redact(str(exc) or exc.__class__.__name__, _secrets())
 
 
 # ---------------------------------------------------------------------------
@@ -293,13 +319,14 @@ def _load_or_create_api_token() -> str:
         try:
             val = token_file.read_text(encoding="utf-8").strip()
             if len(val) >= 32:
+                restrict_permissions(token_file)
                 return val
         except Exception:
             pass
     val = secrets.token_urlsafe(32)
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        token_file.write_text(val, encoding="utf-8")
+        write_private_text(token_file, val)
     except Exception:
         pass
     return val
@@ -318,6 +345,7 @@ _uvicorn_server = None   # servidor uvicorn en ejecución (para reinicio ordenad
 _update_install_lock = asyncio.Lock()
 
 selected_files = {}      # fileId -> {"path", "name", "size"}  (elegidos con el selector nativo)
+split_manifests = {}     # group_key -> list[PartMeta] del archivo fragmentado
 progress = {}            # clave de subida -> {"percent", "status", "ts"}
 active_uploads = {}      # clave de subida -> asyncio.Task
 cancelled_uploads = set() # claves de subida canceladas por el usuario
@@ -604,10 +632,7 @@ def load_cache() -> dict:
 
 
 def save_cache(cache: dict) -> None:
-    tmp = CACHE_FILE.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cache, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CACHE_FILE)
+    write_private_json(CACHE_FILE, cache)
 
 
 def update_cache_entry(chat_key: str, mutate) -> None:
@@ -621,9 +646,23 @@ def cache_add_topic(chat_id, topic_id, name: str) -> None:
     update_cache_entry(chat_id, lambda e: e.setdefault("topics", {}).__setitem__(str(topic_id), name))
 
 
-def cache_add_video(chat_id, message_id: int, topic_id, name: str, size: int = 0) -> None:
+def cache_add_video(chat_id, message_id: int, topic_id, name: str, size: int = 0,
+                    meta=None) -> None:
+    entry = [int(topic_id) if topic_id else 1, name, int(size or 0)]
+    if meta is not None:
+        entry.append(meta.to_dict() if hasattr(meta, "to_dict") else meta)
     update_cache_entry(chat_id, lambda e: e.setdefault("videos", {}).__setitem__(
-        str(message_id), [int(topic_id) if topic_id else 1, name, int(size or 0)]))
+        str(message_id), entry))
+
+
+def _video_entry(mid, item):
+    meta = None
+    if len(item) > 3 and item[3]:
+        try:
+            meta = PartMeta.from_dict(item[3])
+        except Exception:
+            meta = None
+    return (int(mid), item[1], item[2] if len(item) > 2 else 0, meta)
 
 
 def read_cached(chat_key: str):
@@ -641,7 +680,19 @@ def load_app_config() -> dict:
     if CONFIG_FILE.is_file():
         try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                config = json.load(f)
+                stored = json.load(f)
+            config = unprotect_config(stored, DATA_DIR)
+            if config_has_plaintext_secrets(stored):
+                # Migración transparente: reescribir ya cifrado
+                try:
+                    write_private_json(CONFIG_FILE, protect_config(config, DATA_DIR))
+                    log.info("Secretos de config.json migrados a formato cifrado")
+                except Exception as e:
+                    log.warning("No se pudo migrar config.json a cifrado: %s",
+                                public_error(e))
+        except SecretsError as e:
+            log.error("%s", e)
+            config = {}
         except Exception as e:
             log.warning("No se pudo leer %s: %s", CONFIG_FILE, public_error(e))
     # Fallback a variables de entorno / .env
@@ -651,14 +702,13 @@ def load_app_config() -> dict:
         config["api_id"] = API_ID
     if not config.get("api_hash") and API_HASH and "PON_AQUI" not in API_HASH:
         config["api_hash"] = API_HASH
+    _remember_secrets(config.get("bot_token"), config.get("api_hash"))
     return config
 
 
 def save_app_config(cfg: dict) -> None:
-    tmp = CONFIG_FILE.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, CONFIG_FILE)
+    _remember_secrets(cfg.get("bot_token"), cfg.get("api_hash"))
+    write_private_json(CONFIG_FILE, protect_config(cfg, DATA_DIR))
 
 
 # ---------------------------------------------------------------------------
@@ -827,88 +877,123 @@ async def push_cloud_cache_backup(manual: bool = False) -> dict:
             return {"ok": False, "error": public_error(e)}
 
 
-async def restore_cloud_cache_backup(manual: bool = False) -> dict:
-    """Busca en el chat privado del bot el último topics_cache.json y lo restaura si es más reciente o si es manual."""
-    global client
-    if not client or not client.is_connected():
-        return {"ok": False, "error": "Bot de Telegram no conectado"}
-
+async def _fetch_cloud_cache_candidate():
+    """Descarga y valida la última copia cloud sin tocar la caché local."""
     cfg = load_app_config()
     owner_chat_id = cfg.get("owner_chat_id")
     if not owner_chat_id:
-        return {"ok": False, "error": "Chat privado no vinculado"}
-
+        return None, {"ok": False, "error": "Chat privado no vinculado"}
+    target_msg = None
+    async for msg in client.iter_messages(int(owner_chat_id), limit=50):
+        if msg.file and (getattr(msg.file, "name", "") == "topics_cache.json" or (msg.text and "#televault_cache" in msg.text)):
+            target_msg = msg
+            break
+    if not target_msg:
+        return None, {"ok": False, "message": "No se encontró ninguna copia en la nube en el chat con el bot"}
+    size = getattr(getattr(target_msg, "file", None), "size", 0) or 0
+    if size > 50 * 1024 * 1024:
+        return None, {"ok": False, "error": "La copia en la nube supera el límite de 50 MB"}
+    import io
+    buf = io.BytesIO()
+    await client.download_media(target_msg, file=buf)
+    raw = buf.getvalue()
+    # Validación completa (tamaño, JSON, esquema) antes de tocar nada
     try:
-        target_msg = None
-        async for msg in client.iter_messages(int(owner_chat_id), limit=50):
-            if msg.file and (getattr(msg.file, "name", "") == "topics_cache.json" or (msg.text and "#televault_cache" in msg.text)):
-                target_msg = msg
-                break
+        import json as _json
+        data = _json.loads(raw.decode("utf-8"))
+        validate_cache_data(data)
+    except Exception as e:
+        return None, {"ok": False, "error": f"Copia en la nube no válida, no se restauró nada: {e}"}
+    return (target_msg, raw, data), None
 
-        if not target_msg:
-            return {"ok": False, "message": "No se encontró ninguna copia en la nube en el chat con el bot"}
 
-        remote_ts = target_msg.date.timestamp()
-        local_ts = CACHE_FILE.stat().st_mtime if CACHE_FILE.is_file() else 0.0
-
-        if not manual and remote_ts <= (local_ts + 5):
-            log.info("[CLOUD CACHE] La copia en la nube no es más reciente que la local (remota=%s, local=%s)",
-                     remote_ts, local_ts)
-            return {"ok": True, "restored": False, "message": "La caché local ya está actualizada"}
-
-        tmp_download = DATA_DIR / "topics_cache_cloud.tmp"
+def _apply_restored_cache(raw: bytes, remote_ts: float = 0) -> dict:
+    result = restore_cache_bytes(raw, CACHE_FILE)
+    data = result["data"]
+    if remote_ts:
         try:
-            await client.download_media(target_msg, file=str(tmp_download))
-            with open(tmp_download, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if not isinstance(data, dict):
-                    raise ValueError("El archivo restaurado no tiene un formato válido")
+            os.utime(CACHE_FILE, (remote_ts, remote_ts))
+        except Exception:
+            pass
+    existing_channels = load_channels()
+    existing_ids = {c["id"] for c in existing_channels}
+    added_any = False
+    for k, v in data.items():
+        cid = int(k)
+        if cid not in existing_ids:
+            existing_channels.append({
+                "id": cid, "title": v.get("title", f"Canal {cid}"),
+                "forum": bool(v.get("forum", False)), "visible": True,
+                "added_at": int(time.time())})
+            existing_ids.add(cid)
+            added_any = True
+    if added_any:
+        save_channels(existing_channels)
+    total_videos = sum(len(e.get("videos", {})) for e in data.values())
+    return {"channels": len(data), "videos": total_videos, "backup": result["backup"]}
 
-            os.replace(tmp_download, CACHE_FILE)
-            try:
-                os.utime(CACHE_FILE, (remote_ts, remote_ts))
-            except Exception:
-                pass
 
-            existing_channels = load_channels()
-            existing_ids = {c["id"] for c in existing_channels}
-            added_any = False
-            for k, v in data.items():
-                try:
-                    cid = int(k)
-                except ValueError:
-                    continue
-                if cid not in existing_ids:
-                    existing_channels.append({
-                        "id": cid,
-                        "title": v.get("title", f"Canal {cid}"),
-                        "forum": bool(v.get("forum", False)),
-                        "visible": True,
-                        "added_at": int(time.time())
-                    })
-                    existing_ids.add(cid)
-                    added_any = True
-            if added_any:
-                save_channels(existing_channels)
+async def restore_cloud_cache_backup(manual: bool = False, confirmed: bool = False,
+                                     source: str = "local") -> dict:
+    """
+    Restauración con validación estricta, backup previo y confirmación local.
+    - source="bot" (/restore): solo descarga y valida; deja la copia pendiente
+      de confirmación en la interfaz local, nunca reemplaza directamente.
+    - manual sin confirmed: no reemplaza.
+    - automática al arrancar: solo si no hay caché local.
+    """
+    global client
+    if not client or not client.is_connected():
+        return {"ok": False, "error": "Bot de Telegram no conectado"}
+    try:
+        candidate, error = await _fetch_cloud_cache_candidate()
+        if error:
+            return error
+        target_msg, raw, data = candidate
+        remote_ts = target_msg.date.timestamp()
+        total_videos = sum(len(e.get("videos", {})) for e in data.values())
 
-            total_channels = len(data)
-            total_videos = sum(len(e.get("videos", {})) for e in data.values())
-            log.info("[CLOUD CACHE] Caché restaurada desde la nube con éxito (canales=%d, vídeos=%d)",
-                     total_channels, total_videos)
-            return {
-                "ok": True,
-                "restored": True,
-                "channels": total_channels,
-                "videos": total_videos,
+        if source == "bot":
+            pending = DATA_DIR / "topics_cache.pending.json"
+            write_private_text(pending, raw.decode("utf-8"))
+            cfg = load_app_config()
+            cfg["pending_restore"] = {
+                "ts": time.time(), "channels": len(data), "videos": total_videos,
+                "date": target_msg.date.strftime("%Y-%m-%d %H:%M:%S")}
+            save_app_config(cfg)
+            log.info("[CLOUD CACHE] Copia validada y pendiente de confirmación local")
+            return {"ok": True, "restored": False, "pending": True,
+                    "channels": len(data), "videos": total_videos,
+                    "message": "Copia validada. Confirma la restauración en la interfaz local de TeleVault."}
+
+        if manual and not confirmed:
+            return {"ok": False, "pending": True,
+                    "error": "La restauración requiere confirmación en la interfaz local"}
+
+        if not manual:
+            local_ts = CACHE_FILE.stat().st_mtime if CACHE_FILE.is_file() else 0.0
+            if CACHE_FILE.is_file() and load_cache():
+                log.info("[CLOUD CACHE] Hay caché local: no se restaura automáticamente")
+                return {"ok": True, "restored": False,
+                        "message": "Caché local presente; restauración automática omitida"}
+            if remote_ts <= (local_ts + 5) and CACHE_FILE.is_file():
+                return {"ok": True, "restored": False,
+                        "message": "La caché local ya está actualizada"}
+
+        applied = _apply_restored_cache(raw, remote_ts)
+        cfg = load_app_config()
+        cfg.pop("pending_restore", None)
+        save_app_config(cfg)
+        try:
+            (DATA_DIR / "topics_cache.pending.json").unlink(missing_ok=True)
+        except Exception:
+            pass
+        log.info("[CLOUD CACHE] Caché restaurada (canales=%d, vídeos=%d, backup=%s)",
+                 applied["channels"], applied["videos"], applied["backup"])
+        return {"ok": True, "restored": True, "channels": applied["channels"],
+                "videos": applied["videos"], "backup": applied["backup"],
                 "date": target_msg.date.strftime("%Y-%m-%d %H:%M:%S"),
-                "message": f"Caché restaurada correctamente ({total_channels} canales, {total_videos} vídeos)"
-            }
-        finally:
-            if tmp_download.is_file():
-                try:
-                    tmp_download.unlink()
-                except Exception:
-                    pass
+                "message": f"Caché restaurada correctamente ({applied['channels']} canales, {applied['videos']} vídeos)"}
     except Exception as e:
         log.warning("[CLOUD CACHE] Error al restaurar copia desde Telegram: %s", public_error(e))
         return {"ok": False, "error": public_error(e)}
@@ -990,13 +1075,15 @@ def register_bot_events(cl: TelegramClient):
                 else:
                     await event.reply(f"❌ Error al subir copia: {res.get('error', 'desconocido')}")
             elif cmd == "/restore":
-                await event.reply("⏳ Restaurando caché desde este chat...")
-                res = await restore_cloud_cache_backup(manual=True)
+                await event.reply("⏳ Descargando y validando la copia de este chat...")
+                res = await restore_cloud_cache_backup(manual=True, source="bot")
                 if res.get("ok"):
-                    await event.reply(f"✅ {res.get('message', 'Caché restaurada correctamente.')}")
-                    asyncio.create_task(run_refresh(rescan=False))
+                    await event.reply(
+                        "✅ Copia validada, pero NO restaurada todavía.\n"
+                        "Confirma la restauración en la interfaz local de TeleVault "
+                        "(Configurar Bot → Sincronización en la Nube → Restaurar copia).")
                 else:
-                    await event.reply(f"❌ Error al restaurar: {res.get('error', res.get('message', 'desconocido'))}")
+                    await event.reply(f"❌ Error al validar la copia: {res.get('error', res.get('message', 'desconocido'))}")
             elif cmd == "/status":
                 cache = load_cache()
                 vinfo = get_app_version_info()
@@ -1408,7 +1495,11 @@ def process_message(m, videos, new_topic_ids) -> bool:
     if isinstance(getattr(m, "action", None), types.MessageActionTopicCreate):
         new_topic_ids.add(m.id)
     if is_video(m):
-        videos[str(m.id)] = [raw_topic_of(m), video_name(m), video_size(m)]
+        entry = [raw_topic_of(m), video_name(m), video_size(m)]
+        meta = parse_caption_meta(getattr(m, "message", "") or "")
+        if meta is not None:
+            entry.append(meta.to_dict())
+        videos[str(m.id)] = entry
     return True
 
 
@@ -1471,7 +1562,11 @@ async def sync_channel(entity, chat_key: str, force_rescan: bool = False, title:
                 msgs = await get_messages_by_ids(entity, chunk)
                 for mid, m in zip(chunk, msgs):
                     if m and is_video(m):
-                        videos[str(mid)] = [raw_topic_of(m), video_name(m), video_size(m)]
+                        entry = [raw_topic_of(m), video_name(m), video_size(m)]
+                        meta = parse_caption_meta(getattr(m, "message", "") or "")
+                        if meta is not None:
+                            entry.append(meta.to_dict())
+                        videos[str(mid)] = entry
                     else:
                         videos.pop(str(mid), None)
 
@@ -1544,6 +1639,13 @@ def assemble_group(identifier, title, forum, topics, videos) -> dict:
             by_topic.setdefault(key, []).append(name)
             topic_sizes.setdefault(key, {})[name] = size
 
+        integrity = {}
+        for item in videos.values():
+            base = get_multipart_base(item[1]) or item[1]
+            if get_multipart_base(item[1]):
+                has_meta = len(item) > 3 and bool(item[3])
+                prev = integrity.get(base)
+                integrity[base] = "verified" if (has_meta and prev != "unverified") else "unverified"
         filtered_topics = [
             (tid, tname) for tid, tname in topics.items()
             if str(tid) != "1" and tname.strip().lower() != "general"
@@ -1578,7 +1680,16 @@ def assemble_group(identifier, title, forum, topics, videos) -> dict:
                 direct_videos.reverse()
         direct_sizes = {item[1]: (item[2] if len(item) > 2 else 0) for item in videos.values()}
 
+    if not forum:
+        integrity = {}
+        for item in videos.values():
+            base = get_multipart_base(item[1]) or item[1]
+            if get_multipart_base(item[1]):
+                has_meta = len(item) > 3 and bool(item[3])
+                prev = integrity.get(base)
+                integrity[base] = "verified" if (has_meta and prev != "unverified") else "unverified"
     return {
+        "video_integrity": integrity,
         "id": str(identifier),
         "nombre": title,
         "tieneTemas": bool(forum),
@@ -1792,8 +1903,8 @@ async def upload_with_retries(key, path, name, on_progress, state):
                 pipeline=UPLOAD_PIPELINE, progress_callback=on_progress, state=state)
         except asyncio.CancelledError:
             raise
-        except ValueError:
-            raise                       # p. ej. archivo demasiado grande: reintentar no sirve
+        except (ValueError, UploadMutatedError):
+            raise                       # archivo demasiado grande o mutado: reintentar no sirve
         except Exception as e:
             last = e
             if attempt == UPLOAD_ATTEMPTS:
@@ -1811,11 +1922,9 @@ async def upload_with_retries(key, path, name, on_progress, state):
     raise last
 
 
-async def send_with_retries(key, entity, uploaded, name, topic_id, original_name=None, silent=True):
+async def send_with_retries(key, entity, uploaded, name, topic_id, original_name=None, silent=True, meta=None):
     last = None
-    caption = name
-    if original_name and original_name != name:
-        caption = f"{name}\n[orig:{original_name}]"
+    caption = build_caption(name, original_name, meta)
     for attempt in range(1, SEND_ATTEMPTS + 1):
         try:
             update_progress(key, status="Enviando a Telegram")
@@ -1839,11 +1948,11 @@ async def send_with_retries(key, entity, uploaded, name, topic_id, original_name
     raise last
 
 
-async def upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=None):
+async def upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=None, meta=None):
     for full_attempt in range(2):
         uploaded = await upload_with_retries(key, path, name, on_progress, state)
         try:
-            return await send_with_retries(key, entity, uploaded, name, topic_id, original_name=original_name, silent=True)
+            return await send_with_retries(key, entity, uploaded, name, topic_id, original_name=original_name, silent=True, meta=meta)
         except errors.RPCError as e:
             if full_attempt == 0 and _is_missing_parts(e):
                 # Telegram descartó partes ya subidas: se repite la subida completa una vez
@@ -1854,7 +1963,7 @@ async def upload_and_send(key, path, name, entity, topic_id, on_progress, state,
             raise
 
 
-async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, original_name=None):
+async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, original_name=None, meta=None):
     started = time.monotonic()
     state = UploadState()
     tracker = SpeedTracker()
@@ -1873,9 +1982,9 @@ async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, ori
     try:
         log.info("[INICIO] '%s' (%.1f MB) -> chat %s, tema %s", name, size / 1e6, chat_id, topic_id)
         entity = await client.get_entity(chat_id)
-        sent = await upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=original_name)
+        sent = await upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=original_name, meta=meta)
         try:
-            cache_add_video(chat_id, sent.id, topic_id, name, size)   # aparece en la barra lateral
+            cache_add_video(chat_id, sent.id, topic_id, name, size, meta=meta)
             cfg = load_app_config()
             if cfg.get("owner_chat_id"):
                 asyncio.create_task(push_cloud_cache_backup(manual=False))
@@ -1899,12 +2008,12 @@ async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, ori
         trackers.pop(key, None)
 
 
-async def start_and_wait(key, path, size, name, chat_id, topic_id, file_id=None, original_name=None):
+async def start_and_wait(key, path, size, name, chat_id, topic_id, file_id=None, original_name=None, meta=None):
     if key in active_uploads and active_uploads[key] != asyncio.current_task():
         raise HTTPException(409, "Este archivo ya se está subiendo")
     purge_progress()
     purge_temp_dir(max_age_seconds=600)
-    task = asyncio.create_task(run_upload(key, path, size, name, chat_id, topic_id, file_id, original_name=original_name))
+    task = asyncio.create_task(run_upload(key, path, size, name, chat_id, topic_id, file_id, original_name=original_name, meta=meta))
     active_uploads[key] = task
     try:
         await asyncio.wait({task})              # si el navegador se desconecta, la subida continúa
@@ -2348,11 +2457,13 @@ async def select_files():
             log.info("Archivo grande detectado '%s' (%.1f MB). Se fraccionará en %d partes binarias fijas (1950 MB).",
                      filename, size / (1024 * 1024), num_parts)
 
+            group_key = uuid.uuid4().hex
             for part_idx in range(1, num_parts + 1):
                 part_id = uuid.uuid4().hex
                 start_byte = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
                 part_size = SPLIT_THRESHOLD_BYTES if part_idx < num_parts else (size - start_byte)
                 selected_files[part_id] = {
+                    "group_key": group_key,
                     "path": p,
                     "name": filename,
                     "size": part_size,
@@ -2710,13 +2821,36 @@ async def cloud_cache_backup_api():
 
 
 @app.post("/api/cloud_cache/restore")
-async def cloud_cache_restore_api():
-    """Fuerza la restauración de la copia de respaldo desde Telegram Cloud."""
-    res = await restore_cloud_cache_backup(manual=True)
+async def cloud_cache_restore_api(confirm: Optional[str] = Form(None)):
+    """Restaura la copia cloud solo con confirmación explícita local."""
+    if str(confirm).lower() not in ("true", "1", "yes"):
+        raise HTTPException(
+            409, "La restauración reemplaza la caché local (con backup previo). "
+                 "Confírmala desde la interfaz para continuar.")
+    res = await restore_cloud_cache_backup(manual=True, confirmed=True)
     if not res.get("ok"):
         raise HTTPException(400, res.get("error", res.get("message", "Error al restaurar copia")))
     asyncio.create_task(run_refresh(rescan=False))
     return res
+
+
+@app.post("/api/security/rotate_api_token")
+async def rotate_api_token_api():
+    """Rota el token de la API local y emite la cookie nueva en la respuesta."""
+    global API_TOKEN
+    new_token = secrets.token_urlsafe(32)
+    write_private_text(DATA_DIR / ".api_token", new_token)
+    _remember_secrets(API_TOKEN)
+    API_TOKEN = new_token
+    _remember_secrets(API_TOKEN)
+    log.warning("[SEGURIDAD] Token de API local rotado desde la interfaz")
+    response = JSONResponse({
+        "ok": True,
+        "message": "Token de API rotado. Las sesiones anteriores quedan invalidadas."})
+    response.headers.append(
+        "set-cookie",
+        f"{SESSION_COOKIE}={API_TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
+    return response
 
 
 @app.post("/api/channels/rescan")
@@ -2936,6 +3070,7 @@ async def upload_selected(
     upload_path = info["path"]
     is_part = info.get("is_part", False)
     temp_part_file = None
+    part_meta = None
 
     curr_task = asyncio.current_task()
     active_uploads[key] = curr_task
@@ -2981,8 +3116,31 @@ async def upload_selected(
 
             upload_path = str(temp_part_file)
 
+            # Manifiesto multipart: se calcula una vez por grupo de selección
+            # (hash total + por parte) y la parte extraída se verifica contra él.
+            group_key = info.get("group_key") or fileId
+            manifest = split_manifests.get(group_key)
+            if manifest is None:
+                update_progress(key, status="Calculando manifiesto de integridad (SHA-256)...")
+                manifest = await asyncio.to_thread(
+                    compute_split_manifest, info["path"], SPLIT_THRESHOLD_BYTES)
+                if len(manifest) != total_parts:
+                    raise HTTPException(
+                        409, "El archivo cambió desde que se seleccionó: vuelve a seleccionarlo")
+                split_manifests[group_key] = manifest
+            part_meta = manifest[part_idx - 1]
+            if part_meta.size != length_bytes:
+                raise HTTPException(
+                    409, "El archivo cambió desde que se seleccionó: vuelve a seleccionarlo")
+            try:
+                await asyncio.to_thread(verify_part_file, upload_path, part_meta)
+            except MultipartError as e:
+                raise HTTPException(500, f"Verificación de integridad fallida: {e}")
+            log.info("[Split] Parte %d/%d verificada (SHA-256) del archivo %s",
+                     part_idx, total_parts, part_meta.file_uuid[:8])
+
         size = os.path.getsize(upload_path)
-        return await start_and_wait(key, upload_path, size, name, chat, topic, file_id=fileId, original_name=orig_name)
+        return await start_and_wait(key, upload_path, size, name, chat, topic, file_id=fileId, original_name=orig_name, meta=part_meta)
     except asyncio.CancelledError:
         update_progress(key, percent=0, status="Cancelado")
         log.info("[CANCELADO] '%s'", name)
@@ -3148,6 +3306,29 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
     return sanitize_download_name(current_name, fallback_ext=target_ext or ".bin")
 
 
+def _validate_parts_integrity(parts, label: str):
+    """
+    Si alguna parte trae manifiesto, todas deben traerlo y el conjunto debe
+    estar completo y sin duplicados. Devuelve (metas|None, 'verified'|'unverified').
+    """
+    metas = [part[3] if len(part) > 3 else None for part in parts]
+    if not any(metas):
+        if len(parts) > 1:
+            log.warning("[INTEGRIDAD] '%s' es un fragmentado antiguo sin manifiesto: "
+                        "se procesa SIN VERIFICAR", label)
+        return None, "unverified"
+    if not all(metas):
+        missing = [parts[i][1] for i, m in enumerate(metas) if m is None]
+        raise MultipartError(
+            f"Conjunto multipart incompleto de '{label}': faltan manifiestos en "
+            f"{', '.join(missing)}; no se procesa para no mezclar versiones")
+    ordered = validate_part_set(metas)
+    # ordenar las partes según el índice del manifiesto
+    parts_sorted = [part for _, part in sorted(zip(metas, parts), key=lambda x: x[0].index)]
+    parts[:] = parts_sorted
+    return ordered, "verified"
+
+
 async def run_download_task(chat_id: int, items_to_download: list, default_dest_dir: Optional[Path] = None):
     global download_tracker, active_download_task
     started_total = time.monotonic()
@@ -3187,6 +3368,14 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
             first_msg = None
 
             try:
+                part_metas, integrity = _validate_parts_integrity(parts, target_name)
+                num_parts = len(parts)
+                if curr_queue_item:
+                    curr_queue_item["integrity"] = integrity
+                if integrity == "unverified" and num_parts > 1:
+                    add_download_log(
+                        f"'{target_name}' es un fragmentado antiguo sin manifiesto: "
+                        "descarga SIN VERIFICAR", "warning")
                 for p_idx, part_info in enumerate(parts, 1):
                     mid = part_info[0]
                     pname = part_info[1]
@@ -3260,6 +3449,11 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
                     part_size = temp_part.stat().st_size
                     speed_mb = part_size / part_elapsed / 1e6
                     add_download_log(f"Completada parte {p_idx}/{num_parts}: '{pname}' en {part_elapsed:.0f}s ({speed_mb:.1f} MB/s)", "info")
+                    if part_metas:
+                        await asyncio.to_thread(
+                            verify_part_file, str(temp_part), part_metas[p_idx - 1])
+                        add_download_log(
+                            f"Parte {p_idx}/{num_parts} verificada (SHA-256)", "success")
 
                 # Unión de partes si fue fraccionado
                 if num_parts > 1:
@@ -3271,12 +3465,23 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
                     merged_tmp = dest_dir / f".tmp_merged_{uuid.uuid4().hex[:8]}.tmp"
                     # Registrar merged_tmp ANTES de abrirlo para garantizar limpieza si se cancela o falla
                     downloaded_temp_files.append(merged_tmp)
-                    with open(merged_tmp, "wb") as f_out:
-                        for p in part_files:
-                            with open(p, "rb") as f_in:
-                                shutil.copyfileobj(f_in, f_out, length=16*1024*1024)
-                            if _safe_unlink(p) and p in downloaded_temp_files:
-                                downloaded_temp_files.remove(p)
+                    if part_metas:
+                        # Unión verificada: cada parte y el SHA-256 total
+                        await asyncio.to_thread(
+                            join_parts, [str(x) for x in part_files],
+                            part_metas, str(merged_tmp))
+                        add_download_log(
+                            "Archivo unido y verificado (SHA-256 total correcto)", "success")
+                        for pth in part_files:
+                            if _safe_unlink(pth) and pth in downloaded_temp_files:
+                                downloaded_temp_files.remove(pth)
+                    else:
+                        with open(merged_tmp, "wb") as f_out:
+                            for pth in part_files:
+                                with open(pth, "rb") as f_in:
+                                    shutil.copyfileobj(f_in, f_out, length=16*1024*1024)
+                                if _safe_unlink(pth) and pth in downloaded_temp_files:
+                                    downloaded_temp_files.remove(pth)
                     assembly_file = merged_tmp
                 else:
                     assembly_file = downloaded_temp_files[0]
@@ -3600,12 +3805,14 @@ async def audit_prepare_queue(request: Request):
 
         if size > SPLIT_THRESHOLD_BYTES:
             num_parts = math.ceil(size / SPLIT_THRESHOLD_BYTES)
+            group_key = uuid.uuid4().hex
             for part_idx in range(1, num_parts + 1):
                 part_id = uuid.uuid4().hex
                 part_start = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
                 part_len = min(SPLIT_THRESHOLD_BYTES, size - part_start)
 
                 selected_files[part_id] = {
+                    "group_key": group_key,
                     "path": p,
                     "name": filename,
                     "size": part_len,
@@ -3703,7 +3910,7 @@ async def get_video_size(chatId: str, videoName: str, topicId: Optional[str] = N
             continue
         v_base = get_multipart_base(vname) or vname
         if v_base.lower() == base.lower():
-            matching_parts.append((int(mid_str), vname, vsize))
+            matching_parts.append(_video_entry(mid_str, item))
 
     if not matching_parts:
         return {"size": 0, "parts": 1}
@@ -3803,7 +4010,7 @@ async def start_download(
                     continue
                 vn_base = get_multipart_base(vn) or vn
                 if vn_base.lower() == base.lower():
-                    parts.append((int(mid), vn, vsize))
+                    parts.append(_video_entry(mid, item_val))
                     item_total_size += vsize
 
             if parts:
@@ -3844,7 +4051,7 @@ async def start_download(
                 continue
             v_base = get_multipart_base(vname) or vname
             if v_base.lower() == base.lower():
-                parts.append((int(mid), vname, vsize))
+                parts.append(_video_entry(mid, item_val))
                 item_total_size += vsize
 
         if not parts:
@@ -3878,7 +4085,7 @@ async def start_download(
             if tid != topic:
                 continue
             base = get_multipart_base(vname) or vname
-            logical_dict.setdefault(base, []).append((int(mid), vname, vsize))
+            logical_dict.setdefault(base, []).append(_video_entry(mid, item_val))
             logical_sizes[base] = logical_sizes.get(base, 0) + vsize
 
         if not logical_dict:
@@ -3910,6 +4117,7 @@ async def start_download(
             "parts": len(item["parts"]),
             "size": item.get("size", 0),
             "current_part": 0,
+            "integrity": "verified" if item["parts"] and all(len(x) > 3 and x[3] for x in item["parts"]) else "unverified",
             "status": "Pendiente",
             "percent": 0,
             "speed": None,
@@ -4056,19 +4264,21 @@ async def get_copy_source_videos(chatId: str, topicId: Optional[str] = None):
             "parts": [],
             "size": 0,
         })
-        entry["parts"].append((int(mid_str), vname, vsize))
+        entry["parts"].append(_video_entry(mid_str, item_val))
         entry["size"] += vsize
 
     items = []
     for base in sorted(logical.keys(), key=natural_sort_key):
         entry = logical[base]
         parts = sorted(entry["parts"], key=lambda x: natural_sort_key(x[1]))
+        metas = [p[3] if len(p) > 3 else None for p in parts]
         items.append({
             "name": entry["name"],
             "topicId": entry["topicId"],
             "msgIds": [p[0] for p in parts],
             "parts": len(parts),
             "size": entry["size"],
+            "integrity": "verified" if parts and all(metas) else "unverified",
         })
 
     return {"ok": True, "videos": items}
@@ -4153,7 +4363,23 @@ async def run_copy_task(items_to_copy: list):
                 src_entity = entity_cache[src_chat_id]
                 dst_entity = entity_cache[dst_chat_id]
 
-                for p_idx, (mid, src_part_name, src_part_size) in enumerate(parts, 1):
+                part_metas, integrity = _validate_parts_integrity(parts, target_name)
+                num_parts = len(parts)
+                if curr_queue_item:
+                    curr_queue_item["integrity"] = integrity
+                if integrity == "unverified" and num_parts > 1:
+                    add_copy_log(
+                        f"'{target_name}' es un fragmentado antiguo sin manifiesto: "
+                        "copia SIN VERIFICAR", "warning")
+
+                for p_idx, part_tuple in enumerate(parts, 1):
+                    mid, src_part_name, src_part_size = part_tuple[0], part_tuple[1], part_tuple[2]
+                    part_meta = part_metas[p_idx - 1] if part_metas else None
+                    if part_meta and src_part_size and src_part_size != part_meta.size:
+                        raise MultipartError(
+                            f"Parte {part_meta.index}/{part_meta.total} con tamaño "
+                            f"en caché ({src_part_size}) distinto al manifiesto "
+                            f"({part_meta.size}): copia cancelada")
                     msg = await client.get_messages(src_entity, ids=mid)
                     if not msg or not getattr(msg, "media", None):
                         raise RuntimeError(f"No se encontró el mensaje #{mid} ({src_part_name}) en Telegram")
@@ -4167,15 +4393,16 @@ async def run_copy_task(items_to_copy: list):
                         part_target_name = target_name
 
                     orig_ref = extract_original_meta(msg) or src_part_name
-                    caption = part_target_name
-                    if orig_ref and orig_ref != part_target_name:
-                        caption = f"{part_target_name}\n[orig:{orig_ref}]"
+                    # Si el caption origen trae manifiesto y la caché no, úsalo
+                    if part_meta is None:
+                        part_meta = parse_caption_meta(getattr(msg, "message", "") or "")
+                    caption = build_caption(part_target_name, orig_ref, part_meta)
 
                     sent = await _send_copied_media_with_retries(
                         dst_entity, msg, caption, dst_topic_id, curr_queue_item, part_target_name
                     )
                     copied_sz = src_part_size or video_size(msg)
-                    cache_add_video(dst_chat_id, sent.id, dst_topic_id, part_target_name, copied_sz)
+                    cache_add_video(dst_chat_id, sent.id, dst_topic_id, part_target_name, copied_sz, meta=part_meta)
                     copied_any = True
 
                     if curr_queue_item:
@@ -4276,10 +4503,10 @@ async def start_copy(itemsJson: str = Form(...)):
                 item_val = cached_videos.get(str(m_id))
                 if item_val and len(item_val) >= 2:
                     vsize = item_val[2] if len(item_val) > 2 else 0
-                    parts.append((int(m_id), item_val[1], vsize))
+                    parts.append(_video_entry(m_id, item_val))
                     total_size += vsize
                 else:
-                    parts.append((int(m_id), src_name, 0))
+                    parts.append((int(m_id), src_name, 0, None))
         else:
             src_topic = None
             if it.get("sourceTopicId") is not None and str(it.get("sourceTopicId")).strip() not in ("", "null"):
@@ -4296,7 +4523,7 @@ async def start_copy(itemsJson: str = Form(...)):
                 v_base = get_multipart_base(item_val[1]) or item_val[1]
                 if v_base.lower() == base.lower():
                     vsize = item_val[2] if len(item_val) > 2 else 0
-                    parts.append((int(mid_str), item_val[1], vsize))
+                    parts.append(_video_entry(mid_str, item_val))
                     total_size += vsize
 
         if not parts:

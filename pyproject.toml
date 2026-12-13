@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Acelera el cifrado de Telethon; la app funciona sin el.
-fast-crypto = ["cryptg>=0.5,<1"]
+fast-crypto = ["cryptg>=0.5.2,<1"]
 
 # Ruff con reglas muy basicas (errores de sintaxis y nombres no definidos):
 # el monolito historico no pasa un lint estricto y no es objetivo de la

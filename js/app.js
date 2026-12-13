@@ -4103,78 +4103,36 @@ document.addEventListener('DOMContentLoaded', async () => {
         const regexWord = /(?:capitulo|episodio|cap|ep)\.?\s*(\d{1,3})(?:[^0-9a-z]|$)/i;
         const matchWord = filename.match(regexWord);
         if (matchWord) {
+            // La concatenación con prefijo explícito ya la resolvió el
+            // paso 3; aquí el número tras Cap/Ep va completo (Cap 100).
             const num = parseInt(matchWord[1], 10);
-            if (seasonHint && num >= 100 && num <= 9999) {
-                const numStr = String(num);
-                const seasonStr = String(seasonHint);
-                if (numStr.startsWith(seasonStr) && numStr.length === seasonStr.length + 2) {
-                    return parseInt(numStr.slice(seasonStr.length), 10);
-                }
-            }
-            return num;
+            if (num > 0) return num;
         }
 
-        // 5. Numeración absoluta con cero inicial: "Keroro 002 - titulo"
-        // 0xx nunca es concatenación de temporada (no hay temporada 0),
-        // así que 001-099 es el episodio absoluto 1-99.
-        const matchAbsoluteZero = filename.match(/(?:^|[^0-9a-z])0(\d{2})(?:[^0-9a-z]|$)/i);
-        if (matchAbsoluteZero && parseInt(matchAbsoluteZero[1], 10) > 0) {
-            return parseInt(matchAbsoluteZero[1], 10);
+        // 5. Numeración absoluta: un número suelto de 3 dígitos, con o
+        // sin cero inicial, es SIEMPRE el episodio completo, nunca
+        // concatenación de temporada: "Keroro 002" -> 2, "Keroro 103"
+        // en Temporada 1 -> 103 (no 03), "Serie 401" en Temporada 4
+        // -> 401. La concatenación solo existe con prefijo explícito
+        // Cap/Ep (paso 3: Cap.401 -> 4x01, Cap.104 -> 1x04).
+        // Se saltan resoluciones (360/480/720) y se sigue buscando;
+        // 1080/2160 y los años son de 4 dígitos y no entran aquí.
+        for (const m of filename.matchAll(/(?:^|[^0-9a-z])(\d{3})(?:[^0-9a-z]|$)/gi)) {
+            const candidate = parseInt(m[1], 10);
+            if (candidate === 0 || candidate === 360
+                    || candidate === 480 || candidate === 720) continue;
+            return candidate;
         }
 
-        // 6. Número de 3 dígitos con prefijo de temporada conocido en guion, corchete o espacio
-        // Ej: " - 401", "_401", "[401]", " 401 "
-        if (seasonHint && seasonHint > 0) {
-            const seasonStr = String(seasonHint);
-            const regexSeasonConcat = new RegExp('(?:^|[^0-9a-z])' + seasonStr + '(\\d{2})(?:[^0-9a-z]|$)', 'i');
-            const matchSeasonConcat = filename.match(regexSeasonConcat);
-            if (matchSeasonConcat) {
-                const candidate = parseInt(seasonStr + matchSeasonConcat[1], 10);
-                const isResolution = (candidate === 720 || candidate === 1080 || candidate === 2160);
-                // Episodio 00 no existe: "100" en T1 es absoluto 100.
-                if (!isResolution && parseInt(matchSeasonConcat[1], 10) > 0) {
-                    return parseInt(matchSeasonConcat[1], 10);
-                }
-            }
-        }
-
-        // 7. Concatenación genérica de 3 dígitos si no hay seasonHint: e.g. Cap.104
-        const regexGenericCapConcat = /[Cc]ap\.?\s*\d(\d{2})(?:[^0-9a-z]|$)/i;
-        const matchGenericCap = filename.match(regexGenericCapConcat);
-        if (matchGenericCap) return parseInt(matchGenericCap[1], 10);
-
-        // 8. Numeración absoluta de 3 dígitos que NO empieza por la
-        // temporada destino: "Keroro 230" en Temporada 1 -> episodio 230.
-        // Si empieza por la temporada (101 en T1, 401 en T4) manda la
-        // concatenación del paso 6 (101 -> 01), por compatibilidad.
-        // Se saltan resoluciones (360/480/720) y se sigue buscando.
-        if (seasonHint && seasonHint > 0) {
-            const seasonStr = String(seasonHint);
-            for (const m of filename.matchAll(/(?:^|[^0-9a-z])(\d{3})(?:[^0-9a-z]|$)/gi)) {
-                const candidate = parseInt(m[1], 10);
-                if (candidate === 360 || candidate === 480 || candidate === 720) continue;
-                if (m[1].startsWith(seasonStr)
-                        && parseInt(m[1].slice(seasonStr.length), 10) > 0) continue;
-                return candidate;
-            }
-        }
-
-        // 9. - 01 o _01 o [01] o - 101
+        // 6. - 01 o _01 o [01]
         const regexGuion = /(?:-\s*|_\s*|\[\s*)(\d{1,3})(?:\s*-|\s*_|\s*\]|\.|\s*$)/i;
         const matchGuion = filename.match(regexGuion);
         if (matchGuion) {
             const num = parseInt(matchGuion[1], 10);
-            if (seasonHint && num >= 100 && num <= 9999) {
-                const numStr = String(num);
-                const seasonStr = String(seasonHint);
-                if (numStr.startsWith(seasonStr) && numStr.length === seasonStr.length + 2) {
-                    return parseInt(numStr.slice(seasonStr.length), 10);
-                }
-            }
-            return num;
+            if (num > 0) return num;
         }
 
-        // 10. Cualquier número suelto de 1 o 2 dígitos
+        // 7. Cualquier número suelto de 1 o 2 dígitos
         const regexAnyNum = /(?:^|[^0-9a-z])(\d{1,2})(?:[^0-9a-z]|$)/i;
         const matchAnyNum = filename.match(regexAnyNum);
         if (matchAnyNum) return parseInt(matchAnyNum[1], 10);

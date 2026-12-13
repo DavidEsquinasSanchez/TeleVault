@@ -5,12 +5,13 @@ Temporada 1" el destino salía "Sargento Keroro 1x01.avi" para todos,
 porque parseEpisodeNumber no reconocía el token de 3 dígitos con cero
 inicial y caía al valor por defecto 1.
 
-Criterio fijado:
-- 0xx (001-099) = episodio absoluto 1-99 (no hay temporada 0).
-- xxx que no empieza por la temporada destino = episodio absoluto
-  (230 en Temporada 1 -> 230), saltando resoluciones 360/480/720.
-- xxx que empieza por la temporada destino = concatenación existente
-  (101 en T1 -> 01, 401 en T4 -> 01, Cap.104 -> 04).
+Criterio fijado (v3.16.4, corrige el de v3.16.3):
+- Número suelto de 3 dígitos, con o sin cero inicial, = episodio
+  absoluto completo, nunca concatenación: 002 -> 2, 103 en
+  Temporada 1 -> 103 (no 03), 401 en Temporada 4 -> 401.
+- La concatenación solo existe con prefijo explícito Cap/Ep:
+  Cap.401 -> 4x01, Cap.104 -> 1x04.
+- Resoluciones 720/1080 y años no son episodio.
 """
 import json
 import subprocess
@@ -21,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "backend"))
 
-from audit import parse_media_filename  # noqa: E402
+from audit import _episode_ref_in_name, parse_media_filename  # noqa: E402
 
 JS_CASES = [
     # (filename, seasonHint, esperado)
@@ -33,8 +34,12 @@ JS_CASES = [
     ("Keroro 230 - Titulo.avi", 1, 230),
     ("Keroro 230 720p.avi", 1, 230),
     ("Serie 720p 002.avi", 1, 2),
-    ("Serie 101.avi", 1, 1),               # ambiguo: compatibilidad concat
-    ("Serie 401.avi", 4, 1),               # concatenación temporada 4
+    ("Keroro 101 - Titulo.avi", 1, 101),   # suelto: absoluto, no 01
+    ("Keroro 103 - La sinceridad.avi", 1, 103),
+    ("Keroro 110 - Titulo.avi", 1, 110),
+    ("Serie 401.avi", 4, 401),             # suelto: absoluto, no 4x01
+    ("Serie - 103.avi", 1, 103),
+    ("Serie Cap 100.avi", 1, 100),         # Cap + 00 no concatena
     ("Serie Cap.401.avi", 4, 1),
     ("Serie Cap.104.avi", 1, 4),
     ("Serie Cap 104.avi", None, 4),
@@ -85,12 +90,36 @@ class AuditNumeracionAbsolutaTests(unittest.TestCase):
             info = parse_media_filename(name)
             self.assertEqual(info["episodes"], [ep], name)
 
+    def test_keroro_103_sin_carpeta_es_absoluto(self):
+        for name, ep in (("Keroro 101 - Titulo.avi", 101),
+                         ("Keroro 103 - La sinceridad.avi", 103),
+                         ("Keroro 110 - Titulo.avi", 110),
+                         ("Serie 401.avi", 401)):
+            info = parse_media_filename(name)
+            self.assertTrue(info["is_series"], name)
+            self.assertEqual(info["season"], 1, name)
+            self.assertEqual(info["episodes"], [ep], name)
+
     def test_carpeta_temporada_manda(self):
         info = parse_media_filename(
             "Keroro 002 - Titulo.avi", parent_folder="Temporada 2",
             grandparent_folder="Keroro")
         self.assertEqual(info["season"], 2)
         self.assertEqual(info["episodes"], [2])
+        info = parse_media_filename(
+            "Keroro 103 - Titulo.avi", parent_folder="Temporada 2",
+            grandparent_folder="Keroro")
+        self.assertEqual(info["season"], 2)
+        self.assertEqual(info["episodes"], [103])
+
+    def test_ref_suelta_103_no_es_episodio_3(self):
+        self.assertIsNone(
+            _episode_ref_in_name("Keroro 103 - Titulo.avi", 1, [3]))
+        ref = _episode_ref_in_name("Keroro 103 - Titulo.avi", 1, [103])
+        self.assertEqual(ref["matched_episodes"], [103])
+        # Con prefijo Cap sí concatena: Cap.103 = 1x03.
+        ref = _episode_ref_in_name("Keroro Cap.103.avi", 1, [3])
+        self.assertEqual(ref["matched_episodes"], [3])
 
     def test_convenciones_intactas(self):
         self.assertEqual(

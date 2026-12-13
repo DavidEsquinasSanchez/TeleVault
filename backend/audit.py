@@ -460,28 +460,35 @@ def parse_media_filename(filename: str, parent_folder: str = "",
         return _series_result(series_name, season, episodes,
                               _extract_release_year(raw_title))
 
-    # 3b. Numeración absoluta con cero inicial: "Keroro 002 - titulo".
-    # 0xx nunca es concatenación de temporada (no hay temporada 0), así
-    # que es el episodio absoluto 1-99 de la temporada 1, igual que en
-    # el frontend (copias/subidas). Sin cero inicial no se asume serie:
-    # un 230 suelto sin carpeta de temporada puede ser una película.
-    m_abs_zero = re.search(
-        r"(?:^|[\s._\-\[])0(\d{2})(?:[\s._\-\]]|$)", name_no_ext)
+    # 3b. Numeración absoluta: un número suelto de 3 dígitos, con o
+    # sin cero inicial, es SIEMPRE el episodio completo, nunca
+    # concatenación de temporada ("Keroro 002" -> 1x02, "Keroro 103"
+    # -> 1x103, no 1x03; "Serie 401" -> episodio 401). La
+    # concatenación solo existe con prefijo explícito Cap/Ep
+    # (paso 3: Cap.401 -> 4x01, Cap.104 -> 1x04), igual que en el
+    # frontend (copias/subidas). Resoluciones 360/480/720 no cuentan.
+    # Si la carpeta dice otra temporada, manda la carpeta (paso 4,
+    # que también toma el número completo).
     parent_season_hint = _season_from_folder(parent_folder)
     if parent_season_hint is None:
         m_hint = re.search(
             r"(?:temporada|season|temp\.?)\s*(\d+)",
             parent_folder or "", re.IGNORECASE)
         parent_season_hint = int(m_hint.group(1)) if m_hint else None
-    if m_abs_zero and int(m_abs_zero.group(1)) > 0 and \
-            parent_season_hint in (None, 1):
-        raw_title = name_no_ext[:m_abs_zero.start()].strip(" ._-")
-        if raw_title:
-            series_name = _resolve_series_name(
-                raw_title, parent_folder, grandparent_folder)
-            return _series_result(
-                series_name, 1, [int(m_abs_zero.group(1))],
-                _extract_release_year(raw_title))
+    if parent_season_hint in (None, 1):
+        for m_abs in re.finditer(
+                r"(?:^|[\s._\-\[])(\d{3})(?:[\s._\-\]]|$)", name_no_ext):
+            episode_abs = int(m_abs.group(1))
+            if episode_abs == 0 or episode_abs in (360, 480, 720):
+                continue
+            raw_title = name_no_ext[:m_abs.start()].strip(" ._-")
+            if raw_title:
+                series_name = _resolve_series_name(
+                    raw_title, parent_folder, grandparent_folder)
+                return _series_result(
+                    series_name, 1, [episode_abs],
+                    _extract_release_year(raw_title))
+            break
 
     # 4. Carpeta contenedora de temporada (Serie/Temporada 1/07 - título,
     #    Serie/Temporada 1/Capítulo 7, doble 01-02)
@@ -603,11 +610,11 @@ def _episode_ref_in_name(video_name: str, season: int,
         if idx and tokens[idx - 1] in ("temporada", "season", "temp", "t", "s"):
             continue  # es el número de temporada, no el episodio
         number = int(token)
+        # Número suelto de 3 dígitos = episodio absoluto completo
+        # ("103" es el 103, nunca el 03 de la temporada 1); la
+        # concatenación solo vale con prefijo Cap/Ep, arriba.
         if number in wanted and not (1900 <= number <= 2099):
             return _result("numero_suelto", 8.0, [number], False,
-                           cap=CONFIDENCE_DOUBTFUL)
-        if len(token) >= 3 and int(token[:-2]) == season and int(token[-2:]) in wanted:
-            return _result("numero_absoluto", 12.0, [int(token[-2:])], True,
                            cap=CONFIDENCE_DOUBTFUL)
     return None
 

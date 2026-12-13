@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.16.4] - 2026-12-13
+
+### Corregido
+- **Numeración absoluta desde el 100:** un número suelto de 3 dígitos
+  es siempre el episodio completo, nunca concatenación de temporada.
+  «Keroro 103» en Temporada 1 ahora sale «1x103» (antes «1x03»),
+  igual 101 -> 1x101 y 110 -> 1x110, en copias, subidas y auditoría.
+  Cambio de comportamiento: «Serie 401» suelto en Temporada 4 pasa a
+  ser el episodio 401; la concatenación solo se mantiene con prefijo
+  explícito Cap/Ep (Cap.401 -> 4x01, Cap.104 -> 1x04). S01E04, 1x01,
+  resoluciones y años intactos.
+
 ## [3.16.3] - 2026-12-13
 
 ### Corregido

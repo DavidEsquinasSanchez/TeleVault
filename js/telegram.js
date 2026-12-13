@@ -223,14 +223,10 @@ const TelegramAPI = {
         return await response.json();
     },
 
-    async installUpdate(tag = null, downloadUrl = null) {
-        const formData = new FormData();
-        if (tag) formData.append('tag', tag);
-        if (downloadUrl) formData.append('downloadUrl', downloadUrl);
-        const response = await apiFetch('/install_update', {
-            method: 'POST',
-            body: formData
-        });
+    async installUpdate() {
+        // El cliente solo pide actualizar: el backend construye las URL desde
+        // el repositorio fijado y verifica la firma de la release.
+        const response = await apiFetch('/install_update', { method: 'POST' });
         if (!response.ok) throw new ApiError(await readError(response), response.status);
         return await response.json();
     },

@@ -1,5 +1,47 @@
 # Changelog
 
+## [3.7.2] - 2026-12-13
+
+Fase 2 del plan de corrección P0/P1: actualizador firmado y transaccional.
+
+### Seguridad
+- **Releases firmadas con Ed25519:** la instalación automática solo acepta
+  releases cuyos assets (`TeleVault-vX.Y.Z.zip`, `manifest.json`,
+  `manifest.json.sig`) verifican contra la clave pública instalada en
+  `backend/release_public_key.pem`. El manifiesto firmado fija versión, tag,
+  nombre del zip, SHA-256 y tamaño; cualquier alteración rechaza la
+  instalación. Sin clave pública instalada, la instalación automática sigue
+  bloqueada (la comprobación de versiones continúa activa).
+- **El cliente ya no aporta URL ni tag:** el backend construye las URL desde
+  el repositorio fijado y solo descarga de hosts oficiales de GitHub.
+- **Sin downgrades ni prereleases** sobre versiones estables: solo se instala
+  una versión semver estrictamente superior.
+- **Extracción segura:** validación Zip Slip, rechazo de symlinks/archivos
+  especiales y duplicados, límites de tamaño de descarga/descompresión,
+  número de entradas y ratio de compresión, extracción a staging y
+  comprobación de estructura mínima y de que `VERSION` coincide con el
+  manifiesto firmado.
+- **Instalación transaccional:** backup de cada archivo reemplazado e
+  intercambio con rollback completo si algo falla, incluido `pip install`
+  con código de salida comprobado. Nunca se sobrescriben datos del usuario
+  (config, sesiones, canales, `.env`, `.venv`, `.git`, `data/`, logs) ni se
+  borran archivos obsoletos.
+- **Sin reinicios a mitad de trabajo:** con subidas, descargas, copias,
+  auditoría o escaneo en curso, la instalación se rechaza con HTTP 409. El
+  reinicio tras actualizar es ordenado (cierre limpio de uvicorn y
+  relanzamiento por `iniciar.bat`), sin `os._exit`.
+
+### Añadido
+- `tools/sign_release.py`: herramienta local para generar el par de claves
+  Ed25519 (privada cifrada con frase de paso, guardada donde indique el
+  propietario) y para crear/firmar `manifest.json` de cada release.
+- `docs/FIRMA_RELEASES.md`: procedimiento completo de custodia de la clave,
+  firma de releases y rotación.
+- Dependencia `cryptography>=42,<46` para verificar la firma.
+- Tests del actualizador en `tests/test_updater.py` (Zip Slip, symlink,
+  firma/manifiesto alterados, hash incorrecto, downgrade, rollback, fallo de
+  pip y bloqueo sin clave pública).
+
 ## [3.7.1] - 2026-12-13
 
 Fase 0/1 del plan de corrección P0/P1: contención y cierre de lo explotable.

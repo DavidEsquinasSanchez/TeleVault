@@ -143,9 +143,11 @@ class TestNoKnownXssSinks(unittest.TestCase):
         self.assertIn("decide_pairing", self.main)
         self.assertIn("/pair", self.main)
 
-    def test_updater_install_blocked(self):
-        self.assertIn("instalación automática de actualizaciones está desactivada",
-                      self.main.lower())
+    def test_updater_install_signed_only(self):
+        # Fase 2: el cliente no aporta URL/tag; instala solo releases firmadas.
+        self.assertNotIn("downloadUrl", self.main)
+        self.assertIn("install_latest_update", self.main)
+        self.assertIn("409", self.main)
 
 
 if __name__ == "__main__":

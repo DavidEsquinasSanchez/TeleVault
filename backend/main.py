@@ -34,9 +34,13 @@ from telethon.tl.functions.messages import CheckChatInviteRequest
 from parallel_upload import UploadState, upload_file_parallel
 
 try:
-    from backend.updater import check_github_update
+    from backend.updater import (
+        UpdateBlockedError, UpdateError, check_github_update, install_latest_update,
+    )
 except ImportError:
-    from updater import check_github_update
+    from updater import (
+        UpdateBlockedError, UpdateError, check_github_update, install_latest_update,
+    )
 
 try:
     from backend.security_utils import (
@@ -309,6 +313,9 @@ if _restart_flag.is_file():
         _restart_flag.unlink()
     except Exception:
         pass
+
+_uvicorn_server = None   # servidor uvicorn en ejecución (para reinicio ordenado)
+_update_install_lock = asyncio.Lock()
 
 selected_files = {}      # fileId -> {"path", "name", "size"}  (elegidos con el selector nativo)
 progress = {}            # clave de subida -> {"percent", "status", "ts"}
@@ -2140,25 +2147,83 @@ async def check_update_endpoint(force: bool = False):
         }
 
 
-@app.post("/api/install_update")
-async def install_update_endpoint(
-    request: Request,
-    tag: Optional[str] = Form(None),
-    downloadUrl: Optional[str] = Form(None)
-):
-    """Instalación automática desactivada hasta la Fase 2 (releases firmadas).
+def _active_jobs() -> list:
+    """Trabajos en curso que impiden instalar una actualización."""
+    jobs = []
+    if active_uploads:
+        jobs.append("subidas")
+    if active_download_task and not active_download_task.done():
+        jobs.append("descargas")
+    if active_copy_task and not active_copy_task.done():
+        jobs.append("copias")
+    if globals().get("audit_state", {}).get("active"):
+        jobs.append("auditoría")
+    if refresh_task and not refresh_task.done():
+        jobs.append("escaneo de canales")
+    if active_channel_scans:
+        jobs.append("escaneo de canales")
+    return jobs
 
-    La comprobación de nuevas versiones (/api/check_update) sigue activa,
-    pero descargar e instalar código sin verificación criptográfica queda
-    bloqueado. Actualiza manualmente desde GitHub Releases.
+
+async def _graceful_restart_after_update():
+    """Reinicio ordenado: deja que uvicorn cierre (lifespan) y que iniciar.bat relance."""
+    await asyncio.sleep(1.0)
+    try:
+        (FRONTEND_DIR / ".restart_televault").write_text("1", encoding="utf-8")
+    except Exception as e:
+        log.warning("No se pudo escribir el centinela de reinicio: %s", e)
+    if _uvicorn_server is not None:
+        _uvicorn_server.should_exit = True
+    else:
+        log.warning("Reinicio automático no disponible; reinicia TeleVault manualmente.")
+
+
+@app.post("/api/install_update")
+async def install_update_endpoint(request: Request):
+    """Instala la última release oficial firmada (Fase 2).
+
+    El cliente solo pide actualizar: no puede aportar URL ni tag. El backend
+    construye las URL desde el repositorio fijado, verifica la firma Ed25519
+    del manifiesto y el SHA-256 del paquete, y revierte todo si algo falla.
+    Sin clave pública instalada, la instalación queda bloqueada (403).
+    Con trabajos activos se rechaza con 409.
     """
-    log.warning("Intento de instalación automática de actualización bloqueado (Fase 2 pendiente)")
-    raise HTTPException(
-        status_code=403,
-        detail=("La instalación automática de actualizaciones está desactivada "
-                "temporalmente por seguridad, hasta disponer de releases firmadas. "
-                "Descarga la nueva versión manualmente desde GitHub Releases."),
-    )
+    jobs = _active_jobs()
+    if jobs:
+        raise HTTPException(
+            status_code=409,
+            detail=("Hay trabajos en curso (" + ", ".join(sorted(set(jobs))) +
+                    "). Espera a que finalicen antes de actualizar."),
+        )
+    if _update_install_lock.locked():
+        raise HTTPException(status_code=409, detail="Ya hay una actualización en curso.")
+    async with _update_install_lock:
+        # Recomprobar dentro del lock por si un trabajo arrancó entre medias.
+        jobs = _active_jobs()
+        if jobs:
+            raise HTTPException(
+                status_code=409,
+                detail=("Hay trabajos en curso (" + ", ".join(sorted(set(jobs))) +
+                        "). Espera a que finalicen antes de actualizar."),
+            )
+        try:
+            result = await asyncio.to_thread(install_latest_update)
+        except UpdateBlockedError as e:
+            raise HTTPException(status_code=403, detail=public_error(e))
+        except UpdateError as e:
+            raise HTTPException(status_code=422, detail=public_error(e))
+        except Exception as e:
+            log.exception("Fallo inesperado instalando la actualización")
+            raise HTTPException(status_code=500, detail=public_error(e))
+
+    managed = os.environ.get("TELEVAULT_MANAGED_BY_BAT") == "1"
+    result["restarting"] = bool(managed and _uvicorn_server is not None)
+    if result["restarting"]:
+        asyncio.create_task(_graceful_restart_after_update())
+    else:
+        result["message"] = (result.get("message", "") +
+                             " Cierra y vuelve a abrir TeleVault para usar la nueva versión.")
+    return result
 
 
 @app.get("/api/config/bot")
@@ -4369,4 +4434,6 @@ for _folder in ("css", "js", "images"):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host=HOST, port=PORT, log_config=None, log_level="info")
+    _uvicorn_server = uvicorn.Server(
+        uvicorn.Config(app, host=HOST, port=PORT, log_config=None, log_level="info"))
+    _uvicorn_server.run()

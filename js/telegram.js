@@ -1,9 +1,9 @@
 // js/telegram.js
 // Cliente de la API local. El frontend lo sirve el propio backend (mismo origen), así que
-// no hace falta CORS; cada llamada lleva el token de esta ejecución (meta "nigro-token").
+// no hace falta CORS. La autenticación viaja en una cookie HttpOnly que el JS
+// no puede leer; el token ya no está en el DOM ni en la query string.
 
 const API_BASE_URL = '/api';
-const API_TOKEN = (document.querySelector('meta[name="nigro-token"]') || {}).content || '';
 const uploadAbortControllers = new Map();
 
 class ApiError extends Error {
@@ -16,11 +16,10 @@ class ApiError extends Error {
 
 async function apiFetch(path, options = {}) {
     const headers = new Headers(options.headers || {});
-    headers.set('X-API-Token', API_TOKEN);
 
     let response;
     try {
-        response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+        response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers, credentials: 'same-origin' });
     } catch (error) {
         throw new ApiError('Sin conexión con el backend', 0);
     }
@@ -130,6 +129,18 @@ const TelegramAPI = {
 
     async restoreCloudCache() {
         const response = await apiFetch('/cloud_cache/restore', { method: 'POST' });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async generatePairingCode() {
+        const response = await apiFetch('/cloud_cache/pairing_code', { method: 'POST' });
+        if (!response.ok) throw new Error(await readError(response));
+        return await response.json();
+    },
+
+    async resetOwner() {
+        const response = await apiFetch('/cloud_cache/reset_owner', { method: 'POST' });
         if (!response.ok) throw new Error(await readError(response));
         return await response.json();
     },
@@ -297,8 +308,8 @@ const TelegramAPI = {
     createAuditProgressSource(onUpdate, onError) {
         if (typeof EventSource === 'undefined') return null;
         try {
-            const sseUrl = `${API_BASE_URL}/audit/progress/stream?token=${encodeURIComponent(API_TOKEN)}`;
-            const es = new EventSource(sseUrl);
+            const sseUrl = `${API_BASE_URL}/audit/progress/stream`;
+            const es = new EventSource(sseUrl, { withCredentials: true });
             es.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);
@@ -402,8 +413,8 @@ const TelegramAPI = {
     _openProgressStream(endpoint, onUpdate, onError) {
         if (typeof EventSource === 'undefined') return null;
         try {
-            const sseUrl = `${API_BASE_URL}${endpoint}?token=${encodeURIComponent(API_TOKEN)}`;
-            const es = new EventSource(sseUrl);
+            const sseUrl = `${API_BASE_URL}${endpoint}`;
+            const es = new EventSource(sseUrl, { withCredentials: true });
             es.onmessage = (event) => {
                 try {
                     const data = JSON.parse(event.data);
@@ -598,8 +609,8 @@ const TelegramAPI = {
         // Iniciar streaming SSE de progreso en tiempo real
         if (typeof EventSource !== 'undefined') {
             try {
-                const sseUrl = `${API_BASE_URL}/progress/stream/${encodeURIComponent(key)}?token=${encodeURIComponent(API_TOKEN)}`;
-                eventSource = new EventSource(sseUrl);
+                const sseUrl = `${API_BASE_URL}/progress/stream/${encodeURIComponent(key)}`;
+                eventSource = new EventSource(sseUrl, { withCredentials: true });
                 eventSource.onmessage = (event) => {
                     try {
                         const data = JSON.parse(event.data);
@@ -671,5 +682,4 @@ const TelegramAPI = {
     }
 };
 
-TelegramAPI.apiToken = API_TOKEN;
 window.TelegramAPI = TelegramAPI;

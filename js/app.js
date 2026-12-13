@@ -219,6 +219,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnCancelBotConfig = document.getElementById('btnCancelBotConfig');
     const btnUploadCloudBackup = document.getElementById('btnUploadCloudBackup');
     const btnRestoreCloudBackup = document.getElementById('btnRestoreCloudBackup');
+    const btnGeneratePairingCode = document.getElementById('btnGeneratePairingCode');
+    const btnResetOwner = document.getElementById('btnResetOwner');
+    const pairingCodeBlock = document.getElementById('pairingCodeBlock');
     const channelSuggestionsDropdown = document.getElementById('channelSuggestionsDropdown');
     const btnDetectChannels = document.getElementById('btnDetectChannels');
     const btnToggleChannelHelp = document.getElementById('btnToggleChannelHelp');
@@ -974,8 +977,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             sidebarGroups.innerHTML = `
                 <div class="sidebar-empty">
                     <div class="empty-icon">📁</div>
-                    <div class="empty-text">${noChannelsText}</div>
-                    <button type="button" class="btn-sidebar-add-empty" id="btnSidebarEmptyAdd">${addChannelText}</button>
+                    <div class="empty-text">${escapeHtml(noChannelsText)}</div>
+                    <button type="button" class="btn-sidebar-add-empty" id="btnSidebarEmptyAdd">${escapeHtml(addChannelText)}</button>
                 </div>
             `;
             const btnEmpty = document.getElementById('btnSidebarEmptyAdd');
@@ -1506,10 +1509,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         const noChannelsText = window.TeleVaultI18n ? window.TeleVaultI18n.t('uploads.no_channels_option', '-- No hay canales configurados --') : '-- No hay canales configurados --';
         const selectCatText = window.TeleVaultI18n ? window.TeleVaultI18n.t('uploads.select_category', 'Selecciona Categoria...') : 'Selecciona Categoria...';
         if (!telegramData || telegramData.length === 0) {
-            categoriaSelect.innerHTML = `<option value="">${noChannelsText}</option>`;
+            setSelectPlaceholder(categoriaSelect, noChannelsText);
             return;
         }
-        categoriaSelect.innerHTML = `<option value="">${selectCatText}</option>`;
+        setSelectPlaceholder(categoriaSelect, selectCatText);
         telegramData.forEach(grupo => {
             const option = document.createElement('option');
             option.value = grupo.id;
@@ -1590,12 +1593,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             if (queryTerms.length > 0) {
-                let html = topic.nombre;
-                queryTerms.forEach(term => {
-                    const regex = new RegExp(`(${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-                    html = html.replace(regex, '<mark>$1</mark>');
-                });
-                itemEl.innerHTML = `<span>${html}</span>`;
+                const span = document.createElement('span');
+                appendHighlightedText(span, topic.nombre, queryTerms);
+                itemEl.appendChild(span);
             } else {
                 itemEl.textContent = topic.nombre;
             }
@@ -1633,7 +1633,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function populateSubcategorias(grupo) {
         const selectSubText = window.TeleVaultI18n ? window.TeleVaultI18n.t('uploads.select_subcategory', 'Selecciona subcategoria') : 'Selecciona subcategoria';
-        subcategoriaSelect.innerHTML = `<option value="">${selectSubText}</option>`;
+        setSelectPlaceholder(subcategoriaSelect, selectSubText);
         currentComboboxTopics = [];
         if (!grupo) {
             subcategoriaSelect.value = '';
@@ -2064,7 +2064,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (btnCancelarDescarga) {
             const cancelText = window.TeleVaultI18n ? window.TeleVaultI18n.t('downloads.cancel_download', 'Cancelar descarga') : 'Cancelar descarga';
-            btnCancelarDescarga.innerHTML = `<span class="btn-icon">${SVG.square}</span><span class="btn-text">${cancelText}</span>`;
+            btnCancelarDescarga.innerHTML = `<span class="btn-icon">${SVG.square}</span><span class="btn-text">${escapeHtml(cancelText)}</span>`;
         }
 
         checkDownloadButtonState();
@@ -2426,8 +2426,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <td colspan="6" class="empty-table-cell">
                         <div class="empty-state-box">
                             <svg class="icon-svg empty-state-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-                            <div class="empty-state-text">${emptyTitle}</div>
-                            <div class="empty-state-subtext">${emptyDesc}</div>
+                            <div class="empty-state-text">${escapeHtml(emptyTitle)}</div>
+                            <div class="empty-state-subtext">${escapeHtml(emptyDesc)}</div>
                         </div>
                     </td>
                 </tr>
@@ -2578,21 +2578,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             } else if (status === 'Completado' || status === 'Finalizado OK') {
                 const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.finished_ok', 'Finalizado OK') : 'Finalizado OK';
-                tdProgress.innerHTML = `<span class="status-ok">${text}</span>`;
+                setStatusSpan(tdProgress, 'status-ok', text);
             } else if (status === 'Pendiente') {
                 const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.pending', 'Pendiente') : 'Pendiente';
-                tdProgress.innerHTML = `<span class="status-pendiente">${text}</span>`;
+                setStatusSpan(tdProgress, 'status-pendiente', text);
             } else if (status === 'En cola ⏳' || status === 'En cola') {
                 const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.queued', 'En cola') : 'En cola';
-                tdProgress.innerHTML = `<span class="status-pendiente">${text}</span>`;
+                setStatusSpan(tdProgress, 'status-pendiente', text);
             } else if (status === 'Cancelado') {
                 const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.cancelled', 'Cancelado') : 'Cancelado';
-                tdProgress.innerHTML = `<span class="status-cancelado">${text}</span>`;
+                setStatusSpan(tdProgress, 'status-cancelado', text);
             } else if (status === 'Error') {
                 const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.error', 'Error') : 'Error';
-                tdProgress.innerHTML = `<span class="status-error" title="${item.error || 'Error'}">${text}</span>`;
+                setStatusSpan(tdProgress, 'status-error', text, item.error || 'Error');
             } else {
-                tdProgress.innerHTML = `<span>${status}</span>`;
+                setStatusSpan(tdProgress, '', status);
             }
 
             // 5. Eliminar (Acción)
@@ -2723,7 +2723,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!isDownloading) return;
             btnCancelarDescarga.disabled = true;
             const cancellingText = window.TeleVaultI18n ? window.TeleVaultI18n.t('downloads.cancelling_download', 'Cancelando descarga...') : 'Cancelando descarga...';
-            btnCancelarDescarga.innerHTML = `<span class="btn-icon">${SVG.spinner}</span><span class="btn-text">${cancellingText}</span>`;
+            btnCancelarDescarga.innerHTML = `<span class="btn-icon">${SVG.spinner}</span><span class="btn-text">${escapeHtml(cancellingText)}</span>`;
             addLog('Cancelando descarga en curso...', 'warning');
             try {
                 await window.TelegramAPI.cancelDownload();
@@ -2930,8 +2930,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const prevSrc = copySourceChannel.value;
         const prevDst = copyDestChannel.value;
 
-        copySourceChannel.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_source_channel', 'Selecciona canal origen...') : 'Selecciona canal origen...'}</option>`;
-        copyDestChannel.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_dest_channel', 'Selecciona canal destino...') : 'Selecciona canal destino...'}</option>`;
+        setSelectPlaceholder(copySourceChannel, window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_source_channel', 'Selecciona canal origen...') : 'Selecciona canal origen...');
+        setSelectPlaceholder(copyDestChannel, window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.select_dest_channel', 'Selecciona canal destino...') : 'Selecciona canal destino...');
 
         (telegramData || []).forEach(g => {
             const optS = document.createElement('option');
@@ -3019,7 +3019,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const srcChatId = copySourceChannel ? copySourceChannel.value : '';
         if (!srcChatId) {
             const emptyHint = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.empty_source_hint', 'Elige un canal origen para ver sus vídeos disponibles.') : 'Elige un canal origen para ver sus vídeos disponibles.';
-            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">${emptyHint}</div>`;
+            setEmptyMessage(copySourceVideosBox, emptyHint, 'copy-source-empty');
             if (copyPickerSummary) copyPickerSummary.textContent = '';
             updateAddCopiesButtonState();
             return;
@@ -3031,7 +3031,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
 
         if (filtered.length === 0) {
-            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">No hay vídeos que coincidan con el filtro actual.</div>`;
+            setEmptyMessage(copySourceVideosBox, 'No hay vídeos que coincidan con el filtro actual.', 'copy-source-empty');
             updateAddCopiesButtonState();
             return;
         }
@@ -3098,7 +3098,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             : null;
 
         if (copySourceVideosBox) {
-            copySourceVideosBox.innerHTML = `<div class="copy-source-empty">Cargando vídeos...</div>`;
+            setEmptyMessage(copySourceVideosBox, 'Cargando vídeos...', 'copy-source-empty');
         }
 
         try {
@@ -3176,7 +3176,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function populateCopyDestTopics(grupo, preservePrev = false) {
         if (!copyDestTopicContainer || !copyDestTopic) return;
         const prevVal = preservePrev ? copyDestTopic.value : '';
-        copyDestTopic.innerHTML = '<option value="">Selecciona tema...</option>';
+        setSelectPlaceholder(copyDestTopic, 'Selecciona tema...');
         copyDestComboboxTopics = [];
 
         if (!grupo || !grupo.tieneTemas) {
@@ -3236,7 +3236,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         copySourceChannel.addEventListener('change', () => {
             const srcGrupo = telegramData.find(g => String(g.id) === String(copySourceChannel.value));
             if (copySourceTopicContainer && copySourceTopic) {
-                copySourceTopic.innerHTML = `<option value="">${window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.all_topics', 'Todos los temas') : 'Todos los temas'}</option>`;
+                setSelectPlaceholder(copySourceTopic, window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.all_topics', 'Todos los temas') : 'Todos los temas');
                 if (srcGrupo && srcGrupo.tieneTemas) {
                     copySourceTopicContainer.classList.remove('hidden');
                     (srcGrupo.temas || [])
@@ -3465,7 +3465,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             btnCancelCopy.disabled = !locked;
             if (!locked) {
                 const cancelText = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.cancel_copy', 'Cancelar copia') : 'Cancelar copia';
-                btnCancelCopy.innerHTML = `<span class="btn-icon"><svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></svg></span><span class="btn-text">${cancelText}</span>`;
+                btnCancelCopy.innerHTML = `<span class="btn-icon"><svg class="icon-svg" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></svg></span><span class="btn-text">${escapeHtml(cancelText)}</span>`;
             }
         }
         updateAddCopiesButtonState();
@@ -3502,8 +3502,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <td colspan="7" class="empty-table-cell">
                         <div class="empty-state-box">
                             <svg class="icon-svg empty-state-icon" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                            <div class="empty-state-text">${emptyTitle}</div>
-                            <div class="empty-state-subtext">${emptyDesc}</div>
+                            <div class="empty-state-text">${escapeHtml(emptyTitle)}</div>
+                            <div class="empty-state-subtext">${escapeHtml(emptyDesc)}</div>
                         </div>
                     </td>
                 </tr>
@@ -3783,7 +3783,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (!isCopying) return;
             btnCancelCopy.disabled = true;
             const cancellingText = window.TeleVaultI18n ? window.TeleVaultI18n.t('copies.cancelling_copy', 'Cancelando copia...') : 'Cancelando copia...';
-            btnCancelCopy.innerHTML = `<span class="btn-icon">${SVG.spinner}</span><span class="btn-text">${cancellingText}</span>`;
+            btnCancelCopy.innerHTML = `<span class="btn-icon">${SVG.spinner}</span><span class="btn-text">${escapeHtml(cancellingText)}</span>`;
             try {
                 await window.TelegramAPI.cancelCopy();
             } catch (e) {
@@ -4299,23 +4299,23 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else if (status === 'Subido OK') {
             cell.className = 'status-ok';
             const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.uploaded_ok', 'Subido OK') : 'Subido OK';
-            cell.innerHTML = `<span class="status-ok">${text}</span>`;
+            setStatusSpan(cell, 'status-ok', text);
         } else if (status === 'Subido Previamente') {
             cell.className = 'status-previo';
             const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.previously_uploaded', 'Subido Previamente') : 'Subido Previamente';
-            cell.innerHTML = `<span class="status-previo">${text}</span>`;
+            setStatusSpan(cell, 'status-previo', text);
         } else if (status === 'Pendiente Subir') {
             cell.className = 'status-pendiente';
             const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.pending_upload', 'Pendiente Subir') : 'Pendiente Subir';
-            cell.innerHTML = `<span class="status-pendiente">${text}</span>`;
+            setStatusSpan(cell, 'status-pendiente', text);
         } else if (status === 'Cancelado') {
             cell.className = 'status-cancelado';
             const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.cancelled', 'Cancelado') : 'Cancelado';
-            cell.innerHTML = `<span class="status-cancelado">${text}</span>`;
+            setStatusSpan(cell, 'status-cancelado', text);
         } else if (status === 'Error en subida') {
             cell.className = 'status-error';
             const text = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.upload_error', 'Error en subida') : 'Error en subida';
-            cell.innerHTML = `<span class="status-error" title="${text}">${text}</span>`;
+            setStatusSpan(cell, 'status-error', text, text);
         } else {
             cell.className = getStatusClass(status);
             cell.textContent = status;
@@ -4335,8 +4335,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <td colspan="6" class="empty-table-cell">
                         <div class="empty-state-box">
                             <svg class="icon-svg empty-state-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-                            <div class="empty-state-text">${emptyTitle}</div>
-                            <div class="empty-state-subtext">${emptyDesc}</div>
+                            <div class="empty-state-text">${escapeHtml(emptyTitle)}</div>
+                            <div class="empty-state-subtext">${escapeHtml(emptyDesc)}</div>
                         </div>
                     </td>
                 </tr>
@@ -4438,7 +4438,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const partLabel = window.TeleVaultI18n
                     ? window.TeleVaultI18n.t('uploads.part_badge', `Parte ${fileObj.partIndex}/${fileObj.totalParts}`, { current: fileObj.partIndex, total: fileObj.totalParts })
                     : `Parte ${fileObj.partIndex}/${fileObj.totalParts}`;
-                splitBadge.innerHTML = `<svg class="icon-svg size-badge-icon" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg> ${partLabel}`;
+                splitBadge.innerHTML = `<svg class="icon-svg size-badge-icon" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg> ${escapeHtml(partLabel)}`;
                 sizeBox.appendChild(splitBadge);
             }
             tdSize.appendChild(sizeBox);
@@ -4939,8 +4939,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             titleSpan.className = 'suggestion-title';
 
             if (filterQuery) {
-                const regex = new RegExp(`(${filterQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-                titleSpan.innerHTML = (c.title || String(c.id)).replace(regex, '<mark>$1</mark>');
+                appendHighlightedText(titleSpan, c.title || String(c.id), [filterQuery]);
             } else {
                 titleSpan.textContent = c.title || String(c.id);
             }
@@ -4989,15 +4988,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (matches.length > 0) {
             renderSuggestionsList(matches, `Canales sugeridos (${matches.length})`, q);
         } else if (channelSuggestionsDropdown) {
-            channelSuggestionsDropdown.innerHTML = `
-                <div class="channel-suggestions-header">
-                    <span>Búsqueda</span>
-                    <button type="button" class="btn-close-suggestions" title="Cerrar">✕</button>
-                </div>
-                <div class="suggestion-empty">No se encontraron canales guardados que coincidan con "${filterText.trim()}".<br>Si es un canal privado, pulsa <strong>"Detectar canales del bot"</strong> o pega el enlace del mensaje.</div>
-            `;
-            const closeBtn = channelSuggestionsDropdown.querySelector('.btn-close-suggestions');
-            if (closeBtn) closeBtn.onclick = () => channelSuggestionsDropdown.classList.add('hidden');
+            channelSuggestionsDropdown.textContent = '';
+            const header = document.createElement('div');
+            header.className = 'channel-suggestions-header';
+            const headerTitle = document.createElement('span');
+            headerTitle.textContent = 'Búsqueda';
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'btn-close-suggestions';
+            closeBtn.title = 'Cerrar';
+            closeBtn.textContent = '✕';
+            closeBtn.onclick = () => channelSuggestionsDropdown.classList.add('hidden');
+            header.append(headerTitle, closeBtn);
+            const empty = document.createElement('div');
+            empty.className = 'suggestion-empty';
+            empty.textContent = `No se encontraron canales guardados que coincidan con "${filterText.trim()}". Si es un canal privado, pulsa "Detectar canales del bot" o pega el enlace del mensaje.`;
+            channelSuggestionsDropdown.append(header, empty);
             channelSuggestionsDropdown.classList.remove('hidden');
         }
     }
@@ -5047,7 +5053,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function loadChannelsManager() {
         if (!channelsListContainer) return;
-        channelsListContainer.innerHTML = '<div style="text-align:center; padding:15px; color:var(--text-muted);">Cargando canales...</div>';
+        setEmptyMessage(channelsListContainer, 'Cargando canales...', '', 'text-align:center; padding:15px; color:var(--text-muted);');
         try {
             const data = await window.TelegramAPI.getChannels(true);
             if (modalBotName && data.bot) {
@@ -5057,7 +5063,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (channelsCount) channelsCount.textContent = channels.length;
 
             if (channels.length === 0) {
-                channelsListContainer.innerHTML = '<div style="text-align:center; padding:20px; color:var(--text-muted);">No tienes ningún canal registrado todavía.</div>';
+                setEmptyMessage(channelsListContainer, 'No tienes ningún canal registrado todavía.', '', 'text-align:center; padding:20px; color:var(--text-muted);');
                 return;
             }
 
@@ -5109,7 +5115,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const visibleLabel = window.TeleVaultI18n ? window.TeleVaultI18n.t('modals.channels.visible_label', 'Visible') : 'Visible';
                 const hiddenLabel = window.TeleVaultI18n ? window.TeleVaultI18n.t('modals.channels.hidden_label', 'Oculto') : 'Oculto';
                 btnToggle.title = ch.visible ? hideTitle : showTitle;
-                btnToggle.innerHTML = ch.visible ? `${SVG.eye} <span>${visibleLabel}</span>` : `${SVG.eyeOff} <span>${hiddenLabel}</span>`;
+                btnToggle.innerHTML = ch.visible ? `${SVG.eye} <span>${escapeHtml(visibleLabel)}</span>` : `${SVG.eyeOff} <span>${escapeHtml(hiddenLabel)}</span>`;
                 btnToggle.addEventListener('click', async () => {
                     btnToggle.disabled = true;
                     try {
@@ -5140,7 +5146,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 channelsListContainer.appendChild(card);
             });
         } catch (error) {
-            channelsListContainer.innerHTML = `<div style="text-align:center; padding:15px; color:var(--error);">Error al cargar: ${error.message}</div>`;
+            setEmptyMessage(channelsListContainer, `Error al cargar: ${error.message}`, '', 'text-align:center; padding:15px; color:var(--error);');
         }
     }
 
@@ -5214,6 +5220,53 @@ document.addEventListener('DOMContentLoaded', async () => {
             .replace(/'/g, '&#39;');
     }
 
+    // --- Helpers anti-XSS: datos externos siempre como texto, nunca innerHTML ---
+    function appendHighlightedText(el, text, terms) {
+        const value = String(text ?? '');
+        const cleanTerms = (Array.isArray(terms) ? terms : [terms]).filter(Boolean);
+        if (!cleanTerms.length) { el.textContent = value; return; }
+        const pattern = cleanTerms.map(t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+        const regex = new RegExp(`(${pattern})`, 'gi');
+        value.split(regex).forEach(part => {
+            if (!part) return;
+            if (cleanTerms.some(t => part.toLowerCase() === String(t).toLowerCase())) {
+                const mark = document.createElement('mark');
+                mark.textContent = part;
+                el.appendChild(mark);
+            } else {
+                el.appendChild(document.createTextNode(part));
+            }
+        });
+    }
+
+    function setStatusSpan(cell, className, text, title) {
+        cell.textContent = '';
+        const span = document.createElement('span');
+        if (className) span.className = className;
+        span.textContent = text;
+        if (title) span.title = title;
+        cell.appendChild(span);
+        return span;
+    }
+
+    function setSelectPlaceholder(select, text) {
+        select.textContent = '';
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = text;
+        select.appendChild(opt);
+    }
+
+    function setEmptyMessage(el, text, className, styleText) {
+        el.textContent = '';
+        const div = document.createElement('div');
+        if (className) div.className = className;
+        if (styleText) div.style.cssText = styleText;
+        div.textContent = text;
+        el.appendChild(div);
+        return div;
+    }
+
     async function loadBotConfigData() {
         try {
             const cfg = await window.TelegramAPI.getBotConfig();
@@ -5232,64 +5285,82 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function renderCloudSyncStatus() {
         const block = document.getElementById('cloudSyncStatusBlock');
         if (!block) return;
+        const t = (k, def) => window.TeleVaultI18n ? window.TeleVaultI18n.t(k, def) : def;
 
         try {
             const status = await window.TelegramAPI.getCloudCacheStatus();
-            const t = (k, def) => window.TeleVaultI18n ? window.TeleVaultI18n.t(k, def) : def;
+            block.textContent = '';
 
             if (!status.bot_configured) {
-                block.innerHTML = `
-                    <div style="color: var(--text-muted);">
-                        ${t('modals.bot.step1', 'Configura y conecta tu bot primero para activar la sincronización en la nube.')}
-                    </div>
-                `;
+                setEmptyMessage(block, t('modals.bot.step1', 'Configura y conecta tu bot primero para activar la sincronización en la nube.'), '', 'color: var(--text-muted);');
                 if (btnUploadCloudBackup) btnUploadCloudBackup.disabled = true;
                 if (btnRestoreCloudBackup) btnRestoreCloudBackup.disabled = true;
+                if (btnGeneratePairingCode) btnGeneratePairingCode.disabled = true;
+                if (btnResetOwner) btnResetOwner.disabled = true;
                 return;
             }
 
-            if (btnUploadCloudBackup) btnUploadCloudBackup.disabled = false;
-            if (btnRestoreCloudBackup) btnRestoreCloudBackup.disabled = false;
+            const linked = Boolean(status.linked);
+            if (btnUploadCloudBackup) btnUploadCloudBackup.disabled = !linked;
+            if (btnRestoreCloudBackup) btnRestoreCloudBackup.disabled = !linked;
+            if (btnGeneratePairingCode) btnGeneratePairingCode.disabled = linked;
+            if (btnResetOwner) btnResetOwner.disabled = !linked;
 
-            let html = '';
-            if (status.linked) {
+            const head = document.createElement('div');
+            head.style.cssText = linked
+                ? 'color: #34d399; font-weight: 600; display: flex; align-items: center; gap: 6px;'
+                : 'color: #f59e0b; font-weight: 600; display: flex; align-items: center; gap: 6px;';
+            const dot = document.createElement('span');
+            dot.textContent = linked ? '🟢' : '🟡';
+            const headText = document.createElement('span');
+            if (linked) {
                 const ownerName = status.owner_username ? `@${status.owner_username}` : (status.owner_first_name || `ID ${status.owner_chat_id}`);
+                headText.textContent = `${t('modals.bot.cloud_linked', 'Chat privado vinculado.')} (${ownerName})`;
+            } else {
+                headText.textContent = t('modals.bot.cloud_not_linked', 'Chat privado no vinculado todavía.');
+            }
+            head.append(dot, headText);
+            block.appendChild(head);
+
+            if (linked) {
                 const sizeFmt = window.TelegramAPI.formatBytes ? window.TelegramAPI.formatBytes(status.local_cache_size) : `${status.local_cache_size} bytes`;
-                html += `
-                    <div style="color: #34d399; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                        <span>🟢</span>
-                        <span>${t('modals.bot.cloud_linked', 'Chat privado vinculado.')} (${escapeHtml(ownerName)})</span>
-                    </div>
-                    <div class="cloud-sync-meta">
-                        <div class="cloud-sync-meta-item">
-                            <span>${t('modals.bot.cloud_last_backup', 'Última copia en la nube:')}</span>
-                            <strong style="color: var(--text-main);">${status.last_backup_time || 'Aún no subida'}</strong>
-                        </div>
-                        <div class="cloud-sync-meta-item">
-                            <span>${t('modals.bot.cloud_local_cache', 'Caché local:')}</span>
-                            <strong style="color: var(--text-main);">${status.channels_count} canales · ${status.videos_count} vídeos (${sizeFmt})</strong>
-                        </div>
-                    </div>
-                `;
+                const meta = document.createElement('div');
+                meta.className = 'cloud-sync-meta';
+                const rows = [
+                    [t('modals.bot.cloud_last_backup', 'Última copia en la nube:'), status.last_backup_time || 'Aún no subida'],
+                    [t('modals.bot.cloud_local_cache', 'Caché local:'), `${status.channels_count} canales · ${status.videos_count} vídeos (${sizeFmt})`],
+                ];
+                rows.forEach(([label, value]) => {
+                    const item = document.createElement('div');
+                    item.className = 'cloud-sync-meta-item';
+                    const labelEl = document.createElement('span');
+                    labelEl.textContent = label;
+                    const valueEl = document.createElement('strong');
+                    valueEl.style.color = 'var(--text-main)';
+                    valueEl.textContent = value;
+                    item.append(labelEl, valueEl);
+                    meta.appendChild(item);
+                });
+                block.appendChild(meta);
             } else {
                 const botUser = status.bot_username || 'tu_bot';
-                html += `
-                    <div style="color: #f59e0b; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-                        <span>🟡</span>
-                        <span>${t('modals.bot.cloud_not_linked', 'Chat privado no vinculado todavía.')}</span>
-                    </div>
-                    <div style="color: var(--text-muted); font-size: 0.78rem;">
-                        ${t('modals.bot.cloud_instructions', 'Para vincular tu chat y sincronizar entre varios equipos: abre una conversación con tu bot en Telegram y pulsa Iniciar o envíale cualquier mensaje.')}
-                    </div>
-                    <a href="https://t.me/${encodeURIComponent(botUser)}" target="_blank" rel="noopener noreferrer" class="btn-bot-link">
-                        <span>💬</span>
-                        <span>${t('modals.bot.btn_open_bot_chat', 'Abrir chat con el bot en Telegram')} (@${escapeHtml(botUser)})</span>
-                    </a>
-                `;
+                const desc = document.createElement('div');
+                desc.style.cssText = 'color: var(--text-muted); font-size: 0.78rem;';
+                desc.textContent = t('modals.bot.cloud_instructions', 'Para vincular tu chat: pulsa "Generar código de emparejamiento" y envía /pair <código> a tu bot en Telegram. El código caduca en 10 minutos y solo sirve una vez.');
+                const link = document.createElement('a');
+                link.href = `https://t.me/${encodeURIComponent(botUser)}`;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.className = 'btn-bot-link';
+                const linkIcon = document.createElement('span');
+                linkIcon.textContent = '💬';
+                const linkText = document.createElement('span');
+                linkText.textContent = `${t('modals.bot.btn_open_bot_chat', 'Abrir chat con el bot en Telegram')} (@${botUser})`;
+                link.append(linkIcon, linkText);
+                block.append(desc, link);
             }
-            block.innerHTML = html;
         } catch (e) {
-            block.innerHTML = `<div style="color: #f87171;">Error al consultar estado de la nube: ${escapeHtml(e.message)}</div>`;
+            setEmptyMessage(block, `Error al consultar estado de la nube: ${e.message}`, '', 'color: #f87171;');
         }
     }
 
@@ -5343,6 +5414,46 @@ document.addEventListener('DOMContentLoaded', async () => {
         btnToggleBotTokenVis.addEventListener('click', () => {
             inputBotToken.type = inputBotToken.type === 'password' ? 'text' : 'password';
             btnToggleBotTokenVis.innerHTML = inputBotToken.type === 'password' ? SVG.eye : SVG.eyeOff;
+        });
+    }
+
+    if (btnGeneratePairingCode) {
+        btnGeneratePairingCode.addEventListener('click', async () => {
+            btnGeneratePairingCode.disabled = true;
+            try {
+                const res = await window.TelegramAPI.generatePairingCode();
+                if (pairingCodeBlock) {
+                    pairingCodeBlock.textContent = '';
+                    const label = document.createElement('div');
+                    label.textContent = 'Envía este comando a tu bot en Telegram (caduca en 10 minutos, un solo uso):';
+                    const codeEl = document.createElement('code');
+                    codeEl.textContent = `/pair ${res.code}`;
+                    codeEl.style.cssText = 'display:block; font-size:1.1rem; font-weight:700; margin-top:6px; user-select:all;';
+                    pairingCodeBlock.append(label, codeEl);
+                    pairingCodeBlock.classList.remove('hidden');
+                }
+                showBotFeedback('Código de emparejamiento generado.', 'success');
+            } catch (err) {
+                showBotFeedback(`Error al generar código: ${err.message}`, 'error');
+            } finally {
+                btnGeneratePairingCode.disabled = false;
+            }
+        });
+    }
+
+    if (btnResetOwner) {
+        btnResetOwner.addEventListener('click', async () => {
+            if (!confirm('¿Desvincular el chat propietario? Dejará de recibir copias y no podrá usar /backup, /restore ni /status hasta vincular otro con un código nuevo.')) return;
+            btnResetOwner.disabled = true;
+            try {
+                await window.TelegramAPI.resetOwner();
+                if (pairingCodeBlock) pairingCodeBlock.classList.add('hidden');
+                showBotFeedback('Chat propietario desvinculado.', 'success');
+                renderCloudSyncStatus();
+            } catch (err) {
+                showBotFeedback(`Error al desvincular: ${err.message}`, 'error');
+                btnResetOwner.disabled = false;
+            }
         });
     }
 
@@ -5817,7 +5928,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (updateCurrentVer) updateCurrentVer.textContent = current;
             if (updateLatestVer) updateLatestVer.textContent = latest;
             if (updateReleaseNotes) updateReleaseNotes.innerHTML = formatMarkdownNotes(updateData.release_notes);
-            if (btnConfirmInstallUpdate) btnConfirmInstallUpdate.disabled = false;
+            if (btnConfirmInstallUpdate) {
+                btnConfirmInstallUpdate.disabled = true;
+                btnConfirmInstallUpdate.textContent = 'Instalación automática desactivada';
+                btnConfirmInstallUpdate.title = 'Desactivada por seguridad hasta disponer de releases firmadas. Actualiza manualmente desde GitHub Releases.';
+            }
         }
 
         updateModal.classList.remove('hidden');
@@ -5829,6 +5944,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     async function handleInstallUpdate() {
+        // Fase 0/1 (v3.7.1): instalación automática bloqueada hasta la Fase 2.
+        alert('La instalación automática está desactivada temporalmente por seguridad, hasta disponer de releases firmadas. Descarga la nueva versión manualmente desde GitHub Releases.');
+        return;
         if (isInstallingUpdate) return;
 
         // Comprobar que no haya transferencias activas
@@ -6305,27 +6423,30 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderAuditTable();
     }
 
-    function buildDestinationOptionsHtml(selectedCategoryId, selectedTopicId) {
+    function populateDestinationOptions(select, selectedCategoryId, selectedTopicId) {
         const placeholder = window.TeleVaultI18n
             ? window.TeleVaultI18n.t('audit.dest_unassigned', '-- Asignar destino manualmente --')
             : '-- Asignar destino manualmente --';
-        let html = `<option value="">${placeholder}</option>`;
+        setSelectPlaceholder(select, placeholder);
 
         for (const group of telegramData) {
             if (group.visible === false) continue;
             if (group.tieneTemas && Array.isArray(group.temas)) {
                 for (const topic of group.temas) {
-                    const val = `${group.id}:::${topic.id}`;
-                    const isSelected = (String(selectedCategoryId) === String(group.id) && String(selectedTopicId) === String(topic.id));
-                    html += `<option value="${val}" ${isSelected ? 'selected' : ''}>📂 ${group.nombre} › ${topic.nombre}</option>`;
+                    const opt = document.createElement('option');
+                    opt.value = `${group.id}:::${topic.id}`;
+                    opt.textContent = `📂 ${group.nombre} › ${topic.nombre}`;
+                    opt.selected = (String(selectedCategoryId) === String(group.id) && String(selectedTopicId) === String(topic.id));
+                    select.appendChild(opt);
                 }
             } else {
-                const val = `${group.id}:::null`;
-                const isSelected = (String(selectedCategoryId) === String(group.id) && (!selectedTopicId || selectedTopicId === 'null'));
-                html += `<option value="${val}" ${isSelected ? 'selected' : ''}>📢 ${group.nombre}</option>`;
+                const opt = document.createElement('option');
+                opt.value = `${group.id}:::null`;
+                opt.textContent = `📢 ${group.nombre}`;
+                opt.selected = (String(selectedCategoryId) === String(group.id) && (!selectedTopicId || selectedTopicId === 'null'));
+                select.appendChild(opt);
             }
         }
-        return html;
     }
 
     function renderAuditTable() {
@@ -6334,7 +6455,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (!currentAuditReport || !Array.isArray(currentAuditReport.items) || currentAuditReport.items.length === 0) {
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td colspan="5" style="text-align:center; padding: 30px; color: var(--text-muted);">${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.no_files_found', 'No se encontraron vídeos.') : 'No se encontraron vídeos.'}</td>`;
+            const tdEmpty = document.createElement('td');
+            tdEmpty.colSpan = 5;
+            tdEmpty.style.cssText = 'text-align:center; padding: 30px; color: var(--text-muted);';
+            tdEmpty.textContent = window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.no_files_found', 'No se encontraron vídeos.') : 'No se encontraron vídeos.';
+            tr.appendChild(tdEmpty);
             auditTableBody.appendChild(tr);
             if (checkAuditSelectAllHeader) checkAuditSelectAllHeader.checked = false;
             updateAuditFooterSummary();
@@ -6359,7 +6484,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (filtered.length === 0) {
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td colspan="5" style="text-align:center; padding: 25px; color: var(--text-muted);">Sin vídeos que coincidan con el filtro actual.</td>`;
+            const tdEmpty2 = document.createElement('td');
+            tdEmpty2.colSpan = 5;
+            tdEmpty2.style.cssText = 'text-align:center; padding: 25px; color: var(--text-muted);';
+            tdEmpty2.textContent = 'Sin vídeos que coincidan con el filtro actual.';
+            tr.appendChild(tdEmpty2);
             auditTableBody.appendChild(tr);
             if (checkAuditSelectAllHeader) checkAuditSelectAllHeader.checked = false;
             updateAuditFooterSummary();
@@ -6411,7 +6540,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             const metaDiv = document.createElement('div');
             metaDiv.className = 'audit-file-meta';
             const sizeStr = window.TelegramAPI.formatBytes(item.size);
-            metaDiv.innerHTML = `<span>${sizeStr}</span> • <span>${item.relative_path}</span>`;
+            const sizeSpan = document.createElement('span');
+            sizeSpan.textContent = sizeStr;
+            const relSpan = document.createElement('span');
+            relSpan.textContent = item.relative_path || '';
+            metaDiv.append(sizeSpan, document.createTextNode(' • '), relSpan);
 
             if (item.size > 1950 * 1024 * 1024) {
                 const parts = Math.ceil(item.size / (1950 * 1024 * 1024));
@@ -6430,7 +6563,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             statusBadge.className = `audit-status-badge ${item.status === 'already_uploaded' ? 'uploaded' : (item.suggested_destination ? 'missing' : 'unmatched')}`;
 
             if (item.status === 'already_uploaded') {
-                statusBadge.innerHTML = `✓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_uploaded', 'Ya en Telegram') : 'Ya en Telegram'}`;
+                statusBadge.textContent = `✓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_uploaded', 'Ya en Telegram') : 'Ya en Telegram'}`;
                 const destInfo = document.createElement('div');
                 destInfo.className = 'audit-file-meta';
                 const m = item.match || item.telegram_info || item.suggested_destination || {};
@@ -6441,10 +6574,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 destInfo.title = `${chTitle}${topTitle}`;
                 tdStatus.append(statusBadge, destInfo);
             } else if (item.suggested_destination) {
-                statusBadge.innerHTML = `⏳ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_missing', 'Falta por subir') : 'Falta por subir'}`;
+                statusBadge.textContent = `⏳ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_missing', 'Falta por subir') : 'Falta por subir'}`;
                 tdStatus.appendChild(statusBadge);
             } else {
-                statusBadge.innerHTML = `❓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_no_dest', 'Sin destino') : 'Sin destino'}`;
+                statusBadge.textContent = `❓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_no_dest', 'Sin destino') : 'Sin destino'}`;
                 tdStatus.appendChild(statusBadge);
             }
 
@@ -6466,7 +6599,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 destSelect.className = 'audit-dest-select';
                 const curCat = item.suggested_destination ? item.suggested_destination.category_id : null;
                 const curTop = item.suggested_destination ? item.suggested_destination.topic_id : null;
-                destSelect.innerHTML = buildDestinationOptionsHtml(curCat, curTop);
+                populateDestinationOptions(destSelect, curCat, curTop);
 
                 destSelect.addEventListener('change', () => {
                     const val = destSelect.value;
@@ -6500,12 +6633,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                         item.transformed_name = newTrans || item.filename;
 
                         statusBadge.className = 'audit-status-badge missing';
-                        statusBadge.innerHTML = `⏳ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_missing', 'Falta por subir') : 'Falta por subir'}`;
+                        statusBadge.textContent = `⏳ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_missing', 'Falta por subir') : 'Falta por subir'}`;
                     } else {
                         item.suggested_destination = null;
                         item.transformed_name = item.filename;
                         statusBadge.className = 'audit-status-badge unmatched';
-                        statusBadge.innerHTML = `❓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_no_dest', 'Sin destino') : 'Sin destino'}`;
+                        statusBadge.textContent = `❓ ${window.TeleVaultI18n ? window.TeleVaultI18n.t('audit.status_no_dest', 'Sin destino') : 'Sin destino'}`;
                     }
 
                     // Actualizar celda de nombre transformado

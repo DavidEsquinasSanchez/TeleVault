@@ -109,6 +109,32 @@ class MainHelpersTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.main.ensure_free_space(self.tmp.name, 10 ** 18)
 
+    def test_telegram_request_timeout_retries(self):
+        # Una petición MTProto que nunca responde no debe colgar la
+        # sincronización: timeout corto, reintentos acotados y error.
+        main = self.main
+        calls = []
+
+        class FakeClient:
+            async def get_messages(self, entity, ids=None):
+                calls.append(ids)
+                await asyncio.sleep(60)
+
+        original_client = main.client
+        original_timeout = main.TELEGRAM_REQUEST_TIMEOUT
+        original_attempts = main.TELEGRAM_REQUEST_ATTEMPTS
+        main.client = FakeClient()
+        main.TELEGRAM_REQUEST_TIMEOUT = 0.05
+        main.TELEGRAM_REQUEST_ATTEMPTS = 2
+        try:
+            with self.assertRaises(asyncio.TimeoutError):
+                asyncio.run(main.get_messages_by_ids(object(), [1, 2]))
+        finally:
+            main.client = original_client
+            main.TELEGRAM_REQUEST_TIMEOUT = original_timeout
+            main.TELEGRAM_REQUEST_ATTEMPTS = original_attempts
+        self.assertEqual(len(calls), 2)
+
     def test_spawn_task_registered(self):
         async def run():
             async def noop():

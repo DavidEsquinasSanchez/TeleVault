@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.9.1] - 2026-12-13
+
+### Corregido
+- **Sincronización colgada en canales con foro:** las peticiones MTProto de
+  escaneo (temas y mensajes) y la resolución de entidad ahora tienen
+  timeout de 30 s con reintentos acotados y registro en el log. Si cargar
+  los temas falla, la sincronización sigue con los temas de caché en vez
+  de quedarse esperando indefinidamente sin dejar rastro.
+
 ## [3.9.0] - 2026-12-13
 
 Fase 5 del plan de corrección P0/P1: fiabilidad de uso diario

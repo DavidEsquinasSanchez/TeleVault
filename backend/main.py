@@ -144,6 +144,8 @@ SCAN_MIN_INTERVAL = 0.15    # pausa mínima entre peticiones de escaneo (compart
 EMPTY_BATCHES_TO_STOP = 3
 FALLBACK_MAX_ID = 3000      # solo para sembrar temas cuando no hay caché
 SCAN_VERSION = 5            # súbelo para forzar un reescaneo completo de mensajes
+TELEGRAM_REQUEST_TIMEOUT = 30   # s por petición MTProto de escaneo/temas
+TELEGRAM_REQUEST_ATTEMPTS = 3   # intentos antes de rendirse y usar caché
 
 # Rutas (por defecto junto a este archivo; el frontend está en la carpeta superior)
 BASE_DIR = Path(__file__).resolve().parent
@@ -1477,13 +1479,22 @@ def raw_topic_of(msg) -> int:
 
 async def get_messages_by_ids(entity, ids):
     # channels.getMessages: los bots SÍ pueden usarlo (getHistory/getReplies no)
-    while True:
+    for attempt in range(1, TELEGRAM_REQUEST_ATTEMPTS + 1):
         await scan_limiter.wait()
         try:
-            return await client.get_messages(entity, ids=ids)
+            return await asyncio.wait_for(
+                client.get_messages(entity, ids=ids),
+                timeout=TELEGRAM_REQUEST_TIMEOUT)
         except errors.FloodWaitError as e:
             log.warning("FloodWait: esperando %ss...", e.seconds)
             await asyncio.sleep(e.seconds + 1)
+        except asyncio.TimeoutError:
+            log.warning("[SCAN] get_messages sin respuesta en %ss "
+                        "(intento %d/%d)", TELEGRAM_REQUEST_TIMEOUT,
+                        attempt, TELEGRAM_REQUEST_ATTEMPTS)
+            if attempt == TELEGRAM_REQUEST_ATTEMPTS:
+                raise
+    raise RuntimeError("get_messages agotó los intentos")
 
 
 async def fetch_topics_by_ids(entity, ids):
@@ -1493,14 +1504,25 @@ async def fetch_topics_by_ids(entity, ids):
     except AttributeError:
         request = functions.channels.GetForumTopicsByIDRequest(channel=entity, topics=ids)
 
-    while True:
+    result = None
+    for attempt in range(1, TELEGRAM_REQUEST_ATTEMPTS + 1):
         await scan_limiter.wait()
         try:
-            result = await client(request)
+            result = await asyncio.wait_for(
+                client(request), timeout=TELEGRAM_REQUEST_TIMEOUT)
             break
         except errors.FloodWaitError as e:
             log.warning("FloodWait: esperando %ss...", e.seconds)
             await asyncio.sleep(e.seconds + 1)
+        except asyncio.TimeoutError:
+            log.warning("[SCAN] GetForumTopicsByID sin respuesta en %ss "
+                        "(intento %d/%d, %d temas pedidos)",
+                        TELEGRAM_REQUEST_TIMEOUT, attempt,
+                        TELEGRAM_REQUEST_ATTEMPTS, len(ids))
+            if attempt == TELEGRAM_REQUEST_ATTEMPTS:
+                raise
+    if result is None:
+        raise RuntimeError("GetForumTopicsByID agotó los intentos")
 
     return {
         t.id: {"title": t.title, "top": getattr(t, "top_message", 0) or 0}
@@ -1583,7 +1605,18 @@ async def sync_channel(entity, chat_key: str, force_rescan: bool = False, title:
             if len(candidates) <= 1:
                 log.info("[SCAN] %s: sin caché de temas, busco por ID hasta %s", chat_key, FALLBACK_MAX_ID)
                 candidates |= set(range(1, FALLBACK_MAX_ID + 1))
-            topics = await load_topic_info(entity, candidates)
+            log.info("[SCAN] %s: cargando información de %d temas...",
+                     chat_key, len(candidates))
+            try:
+                topics = await load_topic_info(entity, candidates)
+            except Exception as e:
+                if not topics_known:
+                    raise
+                log.warning("[SCAN] %s: no se pudo cargar temas (%s); "
+                            "se usan los %d temas de caché",
+                            chat_key, public_error(e), len(topics_known))
+                topics = {tid: {"title": name, "top": msg_scanned}
+                          for tid, name in topics_known.items()}
         else:
             topics = {1: {"title": "General", "top": 0}}
 
@@ -1768,7 +1801,9 @@ async def group_from_cache(identifier):
 async def load_group(identifier, rescan: bool = False):
     key = str(identifier)
     try:
-        entity = await client.get_entity(identifier)
+        entity = await asyncio.wait_for(
+            client.get_entity(identifier),
+            timeout=TELEGRAM_REQUEST_TIMEOUT)
         title = getattr(entity, "title", key)
         forum = bool(getattr(entity, "forum", False))
         topics, videos = await sync_channel(entity, key, rescan, title=title, forum=forum)

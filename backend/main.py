@@ -18,7 +18,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import parse_qs
 import uuid
 from collections import deque
 from contextlib import asynccontextmanager
@@ -35,9 +34,22 @@ from telethon.tl.functions.messages import CheckChatInviteRequest
 from parallel_upload import UploadState, upload_file_parallel
 
 try:
-    from backend.updater import check_github_update, download_and_extract_update, schedule_restart
+    from backend.updater import check_github_update
 except ImportError:
-    from updater import check_github_update, download_and_extract_update, schedule_restart
+    from updater import check_github_update
+
+try:
+    from backend.security_utils import (
+        ALLOWED_DOWNLOAD_EXTENSIONS, decide_pairing, generate_pairing_code,
+        is_owner_command_allowed, safe_destination, sanitize_download_name,
+        sanitize_filename,
+    )
+except ImportError:
+    from security_utils import (
+        ALLOWED_DOWNLOAD_EXTENSIONS, decide_pairing, generate_pairing_code,
+        is_owner_command_allowed, safe_destination, sanitize_download_name,
+        sanitize_filename,
+    )
 
 try:
     from backend.audit import audit_local_folder, AuditCancelledError
@@ -495,14 +507,26 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 # ---------------------------------------------------------------------------
 # SEGURIDAD
 # - Solo se acepta Host 127.0.0.1/localhost (frena el DNS rebinding)
-# - Las peticiones /api exigen el token de esta ejecución (cabecera X-API-Token) y,
-#   si traen Origin, tiene que ser el propio servidor (frena CSRF desde otras webs)
+# - Las peticiones /api exigen la cookie de sesión HttpOnly (emitida al servir
+#   la página) o la cabecera X-API-Token para clientes locales; el token ya no
+#   viaja en el DOM ni en la query string. Si traen Origin, tiene que ser el
+#   propio servidor (frena CSRF desde otras webs)
 # - No hay CORS: el frontend se sirve desde el mismo origen
 # ---------------------------------------------------------------------------
 ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+SESSION_COOKIE = "televault_session"
+
+
+def _cookie_value(headers: dict, name: str) -> str:
+    for part in headers.get("cookie", "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return ""
+
 
 
 class SecurityMiddleware:
@@ -526,14 +550,8 @@ class SecurityMiddleware:
             if origin is not None and origin not in ALLOWED_ORIGINS:
                 denied = (403, "Origen no permitido")
             else:
-                token_hdr = headers.get("x-api-token", "")
-                token_query = ""
-                qs = scope.get("query_string", b"").decode("latin-1")
-                if "token=" in qs:
-                    params = parse_qs(qs)
-                    token_query = params.get("token", [""])[0]
-                token_to_check = token_hdr or token_query
-                if not secrets.compare_digest(token_to_check, API_TOKEN):
+                token_to_check = headers.get("x-api-token", "") or _cookie_value(headers, SESSION_COOKIE)
+                if not token_to_check or not secrets.compare_digest(token_to_check, API_TOKEN):
                     denied = (401, "Token inválido o ausente: recarga la página")
 
         if denied:
@@ -549,6 +567,13 @@ class SecurityMiddleware:
                 h["Referrer-Policy"] = "no-referrer"
                 h["Content-Security-Policy"] = CSP
                 h["Cache-Control"] = "no-store" if (is_api or path == "/") else "no-cache"
+                if path == "/" and scope.get("method") == "GET":
+                    # Cookie HttpOnly: el JS nunca ve el token. Sin Secure porque
+                    # el servidor local es http://127.0.0.1; SameSite=Strict +
+                    # comprobación de Origin frenan CSRF.
+                    h.append("set-cookie",
+                             f"{SESSION_COOKIE}={API_TOKEN}; Path=/; HttpOnly; "
+                             "SameSite=Strict; Max-Age=2592000")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -750,7 +775,7 @@ async def push_cloud_cache_backup(manual: bool = False) -> dict:
     cfg = load_app_config()
     owner_chat_id = cfg.get("owner_chat_id")
     if not owner_chat_id:
-        return {"ok": False, "error": "Chat privado del usuario no vinculado. Abre tu bot en Telegram y envíale /start."}
+        return {"ok": False, "error": "Chat privado no vinculado. Genera un código de emparejamiento en la interfaz local y envía /pair <código> a tu bot."}
 
     now = time.time()
     if not manual and (now - _last_cloud_push_time < 30):
@@ -897,30 +922,59 @@ def register_bot_events(cl: TelegramClient):
                 return
             sender_id = int(event.chat_id)
             cfg = load_app_config()
-            old_owner = cfg.get("owner_chat_id")
-            if old_owner != sender_id:
-                cfg["owner_chat_id"] = sender_id
-                cfg["owner_username"] = getattr(sender, "username", "") or ""
-                cfg["owner_first_name"] = getattr(sender, "first_name", "") or ""
-                save_app_config(cfg)
-                log.info("[CLOUD CACHE] Chat privado vinculado con usuario ID=%s (@%s)", sender_id, cfg.get("owner_username"))
+            owner = cfg.get("owner_chat_id")
+            is_owner = bool(owner) and str(owner) == str(sender_id)
 
             txt = (event.raw_text or "").strip()
-            cmd = txt.split()[0].lower() if txt else ""
+            parts = txt.split()
+            cmd = parts[0].split("@")[0].lower() if parts else ""
+
+            if cmd == "/pair":
+                code = parts[1] if len(parts) > 1 else ""
+                ok, reason, updated = decide_pairing(owner, sender_id, cfg.get("owner_pairing"), code)
+                if updated is None:
+                    cfg.pop("owner_pairing", None)
+                else:
+                    cfg["owner_pairing"] = updated
+                if ok and reason == "paired":
+                    cfg["owner_chat_id"] = sender_id
+                    cfg["owner_username"] = getattr(sender, "username", "") or ""
+                    cfg["owner_first_name"] = getattr(sender, "first_name", "") or ""
+                    save_app_config(cfg)
+                    log.info("[PAIRING] Chat privado vinculado mediante código de emparejamiento (ID=%s)", sender_id)
+                    await event.reply("✅ Chat vinculado como propietario de TeleVault. Ya puedes usar /backup, /restore y /status.")
+                    asyncio.create_task(push_cloud_cache_backup(manual=True))
+                elif ok:  # ya era el propietario
+                    save_app_config(cfg)
+                    await event.reply("Este chat ya es el propietario vinculado de TeleVault.")
+                else:
+                    save_app_config(cfg)
+                    log.warning("[PAIRING] Intento de emparejamiento rechazado (ID=%s, motivo=%s)", sender_id, reason)
+                    await event.reply("❌ Código no válido, caducado o chat ya vinculado a otro propietario. Genera un código nuevo en la interfaz local de TeleVault.")
+                return
+
+            if cmd in ("/backup", "/restore", "/status") and not is_owner_command_allowed(owner, sender_id, cmd):
+                log.warning("[PAIRING] Comando %s rechazado para chat no propietario (ID=%s)", cmd, sender_id)
+                await event.reply("⛔ Este comando solo está disponible para el chat propietario vinculado. Genera un código en la interfaz local y envía /pair <código>.")
+                return
 
             if cmd in ("/start", "/help"):
-                first_name = getattr(sender, "first_name", "") or "Usuario"
-                resp = (
-                    f"👋 ¡Hola {first_name}! Tu TeleVault está vinculado a este chat privado.\n\n"
-                    "📦 A partir de ahora, tus canales y temas se respaldarán aquí de forma silenciosa "
-                    "para que puedas sincronizarlos en cualquier ordenador.\n\n"
-                    "Comandos disponibles:\n"
-                    "• /backup - Crear copia de seguridad ahora\n"
-                    "• /restore - Forzar restauración de copia\n"
-                    "• /status - Ver estado del servidor"
-                )
+                if is_owner:
+                    resp = (
+                        "👋 Tu TeleVault está vinculado a este chat privado.\n\n"
+                        "Comandos disponibles:\n"
+                        "• /backup - Crear copia de seguridad ahora\n"
+                        "• /restore - Forzar restauración de copia\n"
+                        "• /status - Ver estado del servidor"
+                    )
+                else:
+                    resp = (
+                        "👋 Este bot pertenece a una instalación de TeleVault.\n\n"
+                        "Para vincular este chat como propietario, genera un código de "
+                        "emparejamiento en la interfaz local de TeleVault (Configurar Bot → "
+                        "Sincronización en la Nube) y envíame: /pair <código>"
+                    )
                 await event.reply(resp)
-                asyncio.create_task(push_cloud_cache_backup(manual=True))
             elif cmd == "/backup":
                 await event.reply("⏳ Generando y subiendo copia de seguridad de la caché...")
                 res = await push_cloud_cache_backup(manual=True)
@@ -939,7 +993,7 @@ def register_bot_events(cl: TelegramClient):
             elif cmd == "/status":
                 cache = load_cache()
                 vinfo = get_app_version_info()
-                ver = vinfo.get("version", "v3.3.2")
+                ver = vinfo.get("version", "v3.7.1")
                 c_count = len(cache)
                 vid_count = sum(len(e.get("videos", {})) for e in cache.values())
                 await event.reply(
@@ -1025,14 +1079,8 @@ def bot_api_detect_chats() -> list:
 
                 if chat and chat.get("id"):
                     cid = int(chat["id"])
-                    if chat.get("type") == "private":
-                        cfg = load_app_config()
-                        if not cfg.get("owner_chat_id"):
-                            cfg["owner_chat_id"] = cid
-                            cfg["owner_username"] = chat.get("username", "")
-                            cfg["owner_first_name"] = chat.get("first_name", "")
-                            save_app_config(cfg)
-                            log.info("[CLOUD CACHE] Chat privado detectado automáticamente en getUpdates: %s", cid)
+                    # Los chats privados nunca fijan el propietario: eso solo
+                    # ocurre con /pair <código> generado en la interfaz local.
                     if cid not in seen and chat.get("type") in ("channel", "supergroup", "group"):
                         seen.add(cid)
                         # Consultar getChat en vivo para obtener SIEMPRE el título actual de Telegram
@@ -1701,12 +1749,10 @@ def validate_target(chat_id: str, topic_id: Optional[str]):
 
 
 def sanitize_name(name: str) -> str:
-    name = re.sub(r"[\x00-\x1f\x7f]", "", name or "")
-    name = name.replace("\\", "_").replace("/", "_").strip().strip(".")
-    name = name[:200]
-    if not name:
+    clean = sanitize_filename(name or "")
+    if not clean:
         raise HTTPException(400, "Nombre de archivo no válido")
-    return name
+    return clean
 
 
 # ---------------------------------------------------------------------------
@@ -2028,8 +2074,7 @@ async def index():
     if not page.is_file():
         return HTMLResponse("index.html no encontrado", status_code=404)
     html = page.read_text(encoding="utf-8")
-    meta = f'    <meta name="nigro-token" content="{API_TOKEN}">\n</head>'
-    html = html.replace("</head>", meta, 1)
+    # El token ya no se inyecta en el HTML: viaja en cookie HttpOnly.
 
     vinfo = get_app_version_info()
     ver = vinfo.get("version", "v3.3.1")
@@ -2101,44 +2146,19 @@ async def install_update_endpoint(
     tag: Optional[str] = Form(None),
     downloadUrl: Optional[str] = Form(None)
 ):
+    """Instalación automática desactivada hasta la Fase 2 (releases firmadas).
+
+    La comprobación de nuevas versiones (/api/check_update) sigue activa,
+    pero descargar e instalar código sin verificación criptográfica queda
+    bloqueado. Actualiza manualmente desde GitHub Releases.
     """
-    Descarga e instala la actualización oficial desde GitHub de forma segura,
-    sin tocar credenciales, sesiones ni base de datos local, y reinicia el servidor.
-    """
-    global active_uploads, active_download_task
-
-    if active_uploads:
-        raise HTTPException(
-            status_code=409,
-            detail="Hay subidas activas en curso. Espera a que finalicen antes de actualizar."
-        )
-    if active_download_task and not active_download_task.done():
-        raise HTTPException(
-            status_code=409,
-            detail="Hay descargas activas en curso. Espera a que finalicen antes de actualizar."
-        )
-
-    target_tag = tag
-    target_url = downloadUrl
-
-    # Permitir también JSON en el cuerpo si la petición fue enviada como application/json
-    c_type = request.headers.get("content-type", "")
-    if "application/json" in c_type:
-        try:
-            body = await request.json()
-            if isinstance(body, dict):
-                target_tag = body.get("tag") or target_tag
-                target_url = body.get("download_url") or body.get("downloadUrl") or target_url
-        except Exception:
-            pass
-
-    try:
-        result = await asyncio.to_thread(download_and_extract_update, target_tag, target_url)
-        schedule_restart(delay_secs=1.5)
-        return result
-    except Exception as e:
-        log.error("Error durante la instalación de la actualización: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+    log.warning("Intento de instalación automática de actualización bloqueado (Fase 2 pendiente)")
+    raise HTTPException(
+        status_code=403,
+        detail=("La instalación automática de actualizaciones está desactivada "
+                "temporalmente por seguridad, hasta disponer de releases firmadas. "
+                "Descarga la nueva versión manualmente desde GitHub Releases."),
+    )
 
 
 @app.get("/api/config/bot")
@@ -2578,6 +2598,7 @@ async def cloud_cache_status_api():
         "bot_configured": bool(client and client.is_connected() and bot_username),
         "bot_username": bot_username,
         "linked": bool(owner_chat_id),
+        "pairing_pending": bool(cfg.get("owner_pairing")),
         "owner_chat_id": owner_chat_id,
         "owner_username": cfg.get("owner_username", ""),
         "owner_first_name": cfg.get("owner_first_name", ""),
@@ -2588,6 +2609,30 @@ async def cloud_cache_status_api():
         "channels_count": len(cache),
         "videos_count": sum(len(e.get("videos", {})) for e in cache.values())
     }
+
+
+@app.post("/api/cloud_cache/pairing_code")
+async def cloud_cache_pairing_code_api():
+    """Genera un código de emparejamiento de un solo uso (solo interfaz local)."""
+    cfg = load_app_config()
+    if cfg.get("owner_chat_id"):
+        raise HTTPException(409, "Ya hay un chat propietario vinculado. Restablécelo primero si quieres vincular otro.")
+    code, record = generate_pairing_code()
+    cfg["owner_pairing"] = record
+    save_app_config(cfg)
+    log.info("[PAIRING] Código de emparejamiento generado desde la interfaz local")
+    return {"ok": True, "code": code, "expires_in": int(record["expires_at"] - time.time())}
+
+
+@app.post("/api/cloud_cache/reset_owner")
+async def cloud_cache_reset_owner_api():
+    """Desvincula el propietario (solo desde la interfaz local autenticada)."""
+    cfg = load_app_config()
+    for key in ("owner_chat_id", "owner_username", "owner_first_name", "owner_pairing"):
+        cfg.pop(key, None)
+    save_app_config(cfg)
+    log.warning("[PAIRING] Propietario desvinculado desde la interfaz local")
+    return {"ok": True, "message": "Chat propietario desvinculado. Genera un código nuevo para vincular otro."}
 
 
 @app.post("/api/cloud_cache/backup")
@@ -3002,9 +3047,11 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
     orig_meta = extract_original_meta(msg) if msg else None
     if orig_meta:
         _, ext = os.path.splitext(orig_meta)
-        if ext:
+        if ext and ext.lower() in ALLOWED_DOWNLOAD_EXTENSIONS:
             target_ext = ext.lower()
             add_download_log(f"Formato reconocido por metadatos de Telegram: {target_ext}", "info")
+        elif ext:
+            add_download_log(f"Extensión de metadatos no permitida, se ignora: {ext.lower()}", "warning")
 
     if not target_ext:
         detected = detect_container_format(file_path)
@@ -3017,7 +3064,7 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
         for attr in (getattr(doc, "attributes", []) or []):
             if isinstance(attr, types.DocumentAttributeFilename) and attr.file_name:
                 _, ext = os.path.splitext(attr.file_name)
-                if ext:
+                if ext and ext.lower() in ALLOWED_DOWNLOAD_EXTENSIONS:
                     target_ext = ext.lower()
                     add_download_log(f"Formato obtenido del nombre adjunto en Telegram: {target_ext}", "info")
                     break
@@ -3031,9 +3078,9 @@ def resolve_final_name(msg, current_name: str, file_path: str) -> str:
         if cur_ext.lower() != target_ext:
             restored = f"{base}{target_ext}" if cur_ext else f"{current_name}{target_ext}"
             add_download_log(f"Restaurando formato original: '{current_name}' -> '{restored}'", "info")
-            return restored
+            return sanitize_download_name(restored, fallback_ext=target_ext)
 
-    return current_name
+    return sanitize_download_name(current_name, fallback_ext=target_ext or ".bin")
 
 
 async def run_download_task(chat_id: int, items_to_download: list, default_dest_dir: Optional[Path] = None):
@@ -3171,13 +3218,14 @@ async def run_download_task(chat_id: int, items_to_download: list, default_dest_
 
                 # Restaurar formato original si difiere
                 final_name = resolve_final_name(first_msg, target_name, str(assembly_file))
-                final_dest_path = dest_dir / final_name
+                final_dest_path = safe_destination(dest_dir, final_name)
+                final_name = final_dest_path.name
 
                 if final_dest_path.exists():
                     base_stem, ext = os.path.splitext(final_name)
                     counter = 1
                     while final_dest_path.exists():
-                        final_dest_path = dest_dir / f"{base_stem} ({counter}){ext}"
+                        final_dest_path = safe_destination(dest_dir, f"{base_stem} ({counter}){ext}")
                         counter += 1
                     final_name = final_dest_path.name
 

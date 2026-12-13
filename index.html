@@ -770,7 +770,14 @@
                         <button type="button" id="btnRestoreCloudBackup" class="btn-channel-tool" data-i18n-title="modals.bot.btn_cloud_restore">
                             <span class="btn-icon">📥</span> <span class="btn-text" data-i18n="modals.bot.btn_cloud_restore">Restaurar copia</span>
                         </button>
+                        <button type="button" id="btnGeneratePairingCode" class="btn-channel-tool">
+                            <span class="btn-icon">🔑</span> <span class="btn-text">Generar código de emparejamiento</span>
+                        </button>
+                        <button type="button" id="btnResetOwner" class="btn-channel-tool">
+                            <span class="btn-icon">🔓</span> <span class="btn-text">Desvincular propietario</span>
+                        </button>
                     </div>
+                    <div id="pairingCodeBlock" class="cloud-sync-status hidden"></div>
                 </div>
 
                 <div id="botConfigFeedback" class="channel-feedback hidden"></div>
@@ -1193,8 +1200,8 @@
                 <div class="update-safety-badge">
                     <span class="safety-badge-icon">🛡️</span>
                     <div class="safety-badge-body">
-                        <strong data-i18n="modals.updater.safety_title">100% Seguro y Protegido</strong>
-                        <p data-i18n="modals.updater.safety_desc">Tus canales, configuración (.env, config.json) y sesiones de Telegram no se tocan y se conservarán intactos.</p>
+                        <strong data-i18n="modals.updater.safety_title">Instalación automática desactivada</strong>
+                        <p data-i18n="modals.updater.safety_desc">Por seguridad, TeleVault ya no instala actualizaciones automáticamente hasta disponer de releases firmadas. Descarga la nueva versión manualmente desde GitHub Releases; tus canales, configuración y sesiones se conservan.</p>
                     </div>
                 </div>
 
@@ -1209,8 +1216,8 @@
                     <button type="button" id="btnCancelUpdateModal" class="btn-secondary-action" data-i18n="modals.updater.btn_cancel">
                         Ahora no
                     </button>
-                    <button type="button" id="btnConfirmInstallUpdate" class="btn-primary-action btn-install-action" data-i18n="modals.updater.btn_install">
-                        Actualizar ahora (1 Clic)
+                    <button type="button" id="btnConfirmInstallUpdate" class="btn-primary-action btn-install-action" disabled title="Desactivada por seguridad hasta disponer de releases firmadas">
+                        Instalación automática desactivada
                     </button>
                 </div>
             </div>

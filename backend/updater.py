@@ -1,7 +1,9 @@
 """
 TeleVault Updater Module
 Permite buscar, descargar e instalar actualizaciones oficiales de TeleVault
-de forma 100% segura, desatendida y protegiendo siempre las configuraciones del usuario.
+protegiendo las configuraciones del usuario. NOTA (v3.7.1): la instalación
+automática está desactivada hasta disponer de releases firmadas (Fase 2);
+solo se mantiene la comprobación de nuevas versiones.
 """
 
 import sys

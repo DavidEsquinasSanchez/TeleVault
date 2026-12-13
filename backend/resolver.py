@@ -35,7 +35,9 @@ client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
 
 async def main():
     await client.start(bot_token=BOT_TOKEN)
-    invite_link = "https://t.me/+WjseTSWTUoo1OTRk"
+    invite_link = os.getenv("TG_INVITE_LINK", "").strip()
+    if not invite_link:
+        raise RuntimeError("Define TG_INVITE_LINK con el enlace de invitación a resolver (no lo guardes en el código)")
     
     try:
         from telethon.tl.functions.messages import CheckChatInviteRequest

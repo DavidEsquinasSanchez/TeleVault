@@ -84,7 +84,8 @@ def _rotate_backups(path):
     # escribe por vídeo; rotar en cada escritura sería contraproducente).
     now = time.monotonic()
     key = str(path)
-    if now - _LAST_BACKUP.get(key, 0) < 60:
+    last = _LAST_BACKUP.get(key)
+    if last is not None and now - last < 60:
         return
     _LAST_BACKUP[key] = now
     for i in (3, 2, 1):

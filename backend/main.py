@@ -145,7 +145,8 @@ EMPTY_BATCHES_TO_STOP = 3
 FALLBACK_MAX_ID = 3000      # solo para sembrar temas cuando no hay caché
 SCAN_VERSION = 5            # súbelo para forzar un reescaneo completo de mensajes
 TELEGRAM_REQUEST_TIMEOUT = 30   # s por petición MTProto de escaneo/temas
-TELEGRAM_REQUEST_ATTEMPTS = 3   # intentos antes de rendirse y usar caché
+TELEGRAM_REQUEST_ATTEMPTS = 2   # intentos por petición antes de rendirse
+SCAN_TIMEOUT_CIRCUIT = 3        # timeouts seguidos que abortan el escaneo
 
 # Rutas (por defecto junto a este archivo; el frontend está en la carpeta superior)
 BASE_DIR = Path(__file__).resolve().parent
@@ -1477,14 +1478,37 @@ def raw_topic_of(msg) -> int:
     return 1
 
 
+_scan_consecutive_timeouts = 0
+
+
+class ScanUnavailableError(RuntimeError):
+    """Telegram no responde al escaneo; se usa la caché."""
+
+
+def _note_scan_timeout(context: str):
+    global _scan_consecutive_timeouts
+    _scan_consecutive_timeouts += 1
+    if _scan_consecutive_timeouts >= SCAN_TIMEOUT_CIRCUIT:
+        raise ScanUnavailableError(
+            f"{_scan_consecutive_timeouts} timeouts seguidos en {context}; "
+            "se aborta el escaneo y se usa la caché")
+
+
+def _note_scan_success():
+    global _scan_consecutive_timeouts
+    _scan_consecutive_timeouts = 0
+
+
 async def get_messages_by_ids(entity, ids):
     # channels.getMessages: los bots SÍ pueden usarlo (getHistory/getReplies no)
     for attempt in range(1, TELEGRAM_REQUEST_ATTEMPTS + 1):
         await scan_limiter.wait()
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 client.get_messages(entity, ids=ids),
                 timeout=TELEGRAM_REQUEST_TIMEOUT)
+            _note_scan_success()
+            return result
         except errors.FloodWaitError as e:
             log.warning("FloodWait: esperando %ss...", e.seconds)
             await asyncio.sleep(e.seconds + 1)
@@ -1492,6 +1516,7 @@ async def get_messages_by_ids(entity, ids):
             log.warning("[SCAN] get_messages sin respuesta en %ss "
                         "(intento %d/%d)", TELEGRAM_REQUEST_TIMEOUT,
                         attempt, TELEGRAM_REQUEST_ATTEMPTS)
+            _note_scan_timeout("get_messages")
             if attempt == TELEGRAM_REQUEST_ATTEMPTS:
                 raise
     raise RuntimeError("get_messages agotó los intentos")
@@ -1510,6 +1535,7 @@ async def fetch_topics_by_ids(entity, ids):
         try:
             result = await asyncio.wait_for(
                 client(request), timeout=TELEGRAM_REQUEST_TIMEOUT)
+            _note_scan_success()
             break
         except errors.FloodWaitError as e:
             log.warning("FloodWait: esperando %ss...", e.seconds)
@@ -1519,6 +1545,7 @@ async def fetch_topics_by_ids(entity, ids):
                         "(intento %d/%d, %d temas pedidos)",
                         TELEGRAM_REQUEST_TIMEOUT, attempt,
                         TELEGRAM_REQUEST_ATTEMPTS, len(ids))
+            _note_scan_timeout("GetForumTopicsByID")
             if attempt == TELEGRAM_REQUEST_ATTEMPTS:
                 raise
     if result is None:
@@ -1869,6 +1896,10 @@ async def backfill_missing_video_sizes():
 
                     update_cache_entry(chat_id_str, apply_updates)
                     await asyncio.sleep(0.3)
+                except (asyncio.TimeoutError, ScanUnavailableError) as ex:
+                    log.warning("[BACKFILL] Telegram no responde (%s); "
+                                "se detiene el backfill", ex)
+                    return
                 except Exception as ex:
                     log.warning("[BACKFILL] Error en lote de mensajes: %s", ex)
                     await asyncio.sleep(1)

@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.18.0] - 2026-12-14
+
+### Cambiado
+- **Frontend modular (Fase 14):** `js/app.js` (7.431 líneas) se parte
+  en scripts clásicos por dominio cargados en orden desde
+  `index.html`, sin bundler ni cambio de comportamiento: `app.js`
+  (estado y elementos), `sidebar.js`, `form.js`, `downloads.js`,
+  `copies.js`, `uploads.js`, `channels_bot.js`, `audit.js` y
+  `main.js` (arranque). Comparten ámbito global como antes dentro
+  del cierre de `DOMContentLoaded`; los scripts se cargan al final
+  del body, tras el overlay y la región aria-live.
+
 ## [3.17.0] - 2026-12-14
 
 ### Cambiado

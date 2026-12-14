@@ -24,7 +24,7 @@ KERORO = [
 
 
 def run_js_sort(names):
-    src = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+    src = "\n".join((ROOT / "js" / n).read_text(encoding="utf-8") for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js"))
     start = src.index("const naturalCompare")
     end = src.index("const compareForUpload")
     funcs = src[start:end]

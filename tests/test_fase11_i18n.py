@@ -42,7 +42,7 @@ class I18nCompletaTests(unittest.TestCase):
 
     def test_claves_referenciadas_definidas(self):
         refs = set()
-        for name in ("index.html", "js/app.js", "js/telegram.js"):
+        for name in ("index.html", "js/telegram.js") + tuple(f"js/{n}" for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js")):
             text = (ROOT / name).read_text(encoding="utf-8")
             refs |= set(re.findall(r'data-i18n(?:-[a-z]+)?="([^"]+)"', text))
             refs |= set(re.findall(r"\bt\(\s*'([^']+)'", text))

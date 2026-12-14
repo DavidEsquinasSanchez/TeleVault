@@ -331,7 +331,12 @@ TeleVault/
 │   └── release_public_key.pem  # Clave pública de releases (pendiente, ver arriba)
 ├── css/styles.css            # Temas claro/oscuro y accesibilidad
 ├── js/
-│   ├── app.js                # Lógica del frontend
+│   ├── app.js                # Estado, elementos, tema e i18n
+│   ├── sidebar.js            # Barra lateral y conexión
+│   ├── form.js / downloads.js / copies.js / uploads.js  # Pestañas y subidas
+│   ├── channels_bot.js       # Canales, bot, guía y actualizaciones
+│   ├── audit.js              # Auditor de carpeta local
+│   ├── main.js               # Arranque
 │   ├── telegram.js           # Cliente HTTP/SSE de la API local
 │   └── i18n.js               # Español / inglés
 ├── docs/

@@ -51,7 +51,7 @@ JS_CASES = [
 
 
 def run_js_cases():
-    src = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+    src = "\n".join((ROOT / "js" / n).read_text(encoding="utf-8") for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js"))
     start = src.index("function parseEpisodeNumber")
     end = src.index("function extractSeriesInfoFromTopic")
     func = src[start:end]

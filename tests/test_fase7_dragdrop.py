@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class Fase7DragDropTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+        cls.app = "\n".join((ROOT / "js" / n).read_text(encoding="utf-8") for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js"))
         cls.main = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "backend").glob("*.py")))
         cls.html = (ROOT / "index.html").read_text(encoding="utf-8")
 

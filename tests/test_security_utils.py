@@ -111,7 +111,7 @@ class TestNoKnownXssSinks(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.app = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+        cls.app = "\n".join((ROOT / "js" / n).read_text(encoding="utf-8") for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js"))
         cls.telegram = (ROOT / "js" / "telegram.js").read_text(encoding="utf-8")
         cls.main = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "backend").glob("*.py")))
 

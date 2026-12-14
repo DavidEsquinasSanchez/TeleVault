@@ -617,12 +617,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (matchX) {
             const series = (matchX[1] + (matchX[4] || '')).trim();
             const season = parseInt(matchX[2], 10);
-            let episode = parseInt(matchX[3], 10);
-            const epStr = String(matchX[3]);
-            const sStr = String(season);
-            if (epStr.length === sStr.length + 2 && epStr.startsWith(sStr)) {
-                episode = parseInt(epStr.slice(sStr.length), 10);
-            }
+            // El episodio va completo: 1x101 es el 101, no el 01.
+            const episode = parseInt(matchX[3], 10);
             return {
                 series: series.toLowerCase(),
                 season: season,
@@ -636,16 +632,38 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (matchSE) {
             const series = (matchSE[1] + (matchSE[4] || '')).trim();
             const season = parseInt(matchSE[2], 10);
-            let episode = parseInt(matchSE[3], 10);
-            const epStr = String(matchSE[3]);
-            const sStr = String(season);
-            if (epStr.length === sStr.length + 2 && epStr.startsWith(sStr)) {
-                episode = parseInt(epStr.slice(sStr.length), 10);
-            }
+            const episode = parseInt(matchSE[3], 10);
             return {
                 series: series.toLowerCase(),
                 season: season,
                 episode: episode,
+                part: partNum,
+                isEpisode: true
+            };
+        }
+
+        // Cap.401 / Cap.104: concatenación solo con prefijo explícito.
+        const matchCap = nameWithoutPart.match(/^(.*?)(?:capitulo|episodio|cap|ep)\.?\s*(\d{1,2})(\d{2})(?:[^0-9a-z]|$)/i);
+        if (matchCap && parseInt(matchCap[3], 10) > 0) {
+            return {
+                series: matchCap[1].trim().toLowerCase(),
+                season: parseInt(matchCap[2], 10),
+                episode: parseInt(matchCap[3], 10),
+                part: partNum,
+                isEpisode: true
+            };
+        }
+
+        // Numeración absoluta: número suelto de 3 dígitos = episodio
+        // completo (Keroro 103 -> T1E103), saltando resoluciones.
+        for (const m of nameWithoutPart.matchAll(/(?:^|[^0-9a-z])(\d{3})(?:[^0-9a-z]|$)/gi)) {
+            const candidate = parseInt(m[1], 10);
+            if (candidate === 0 || candidate === 360
+                    || candidate === 480 || candidate === 720) continue;
+            return {
+                series: nameWithoutPart.substring(0, m.index).trim().toLowerCase(),
+                season: 1,
+                episode: candidate,
                 part: partNum,
                 isEpisode: true
             };
@@ -664,12 +682,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const a = parseTransformedTitle(aTitle);
         const b = parseTransformedTitle(bTitle);
 
-        if (a.series && b.series && a.series === b.series) {
-            if (a.isEpisode && b.isEpisode) {
-                if (a.season !== b.season) return a.season - b.season;
-                if (a.episode !== b.episode) return a.episode - b.episode;
-            }
+        if (a.isEpisode && b.isEpisode) {
+            const seriesCmp = naturalCompare(a.series, b.series);
+            if (seriesCmp !== 0) return seriesCmp;
+            if (a.season !== b.season) return a.season - b.season;
+            if (a.episode !== b.episode) return a.episode - b.episode;
             if (a.part !== b.part) return a.part - b.part;
+        } else if (a.series && b.series && a.series === b.series
+                && a.part !== b.part) {
+            return a.part - b.part;
         }
         return (aTitle || '').localeCompare(bTitle || '', 'es', { numeric: true, sensitivity: 'base' });
     }
@@ -3357,7 +3378,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         try {
             const res = await window.TelegramAPI.getCopySourceVideos(srcChatId, srcTopicId);
-            copySourceVideos = (res && Array.isArray(res.videos)) ? res.videos : [];
+            copySourceVideos = (res && Array.isArray(res.videos)) ? res.videos.slice().sort((a, b) => compareTransformedTitles(a.name || '', b.name || '')) : [];
         } catch (err) {
             copySourceVideos = [];
             addLog(tvT('dyn.copy_source_error','',{error: err.message}), 'error');
@@ -4491,7 +4512,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         return [...filesToUpload].sort((a, b) => {
             if (currentSortColumn === 'originalName') {
-                const cmp = naturalCompare(a.originalName, b.originalName);
+                const cmp = compareTransformedTitles(a.originalName, b.originalName);
                 return currentSortAsc ? cmp : -cmp;
             }
             const valA = (a[currentSortColumn] || '').toLowerCase();
@@ -6976,7 +6997,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (isAuditMissing(a) !== isAuditMissing(b)) {
                 return isAuditMissing(a) ? -1 : 1;
             }
-            return naturalCompare(a.relative_path || a.filename || '', b.relative_path || b.filename || '');
+            const dirOf = (it) => {
+                const rel = it.relative_path || it.filename || '';
+                const idx = Math.max(rel.lastIndexOf('/'), rel.lastIndexOf('\\'));
+                return idx >= 0 ? rel.substring(0, idx) : '';
+            };
+            const dirCmp = naturalCompare(dirOf(a), dirOf(b));
+            if (dirCmp !== 0) return dirCmp;
+            return compareTransformedTitles(a.filename || '', b.filename || '');
         });
 
         filtered.forEach(item => {

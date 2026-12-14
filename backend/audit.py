@@ -524,6 +524,32 @@ def parse_media_filename(filename: str, parent_folder: str = "",
     }
 
 
+def episode_sort_key(name: str):
+    """Clave de ordenación por serie, temporada y episodio numéricos.
+
+    1x101 va tras 1x100 (no tras 1x01), S01E02 antes que 1x10,
+    «Keroro 103» absoluto es T1E103 y Cap.401 es 4x01. Las partes
+    multipart (.001/.002) quedan tras su episodio y en orden. Lo que
+    no es episodio se desempata por orden natural del nombre.
+    """
+    raw = str(name or "")
+    part = 0
+    m_part = re.search(r"\.(\d{3,4})$", raw)
+    base = raw
+    if m_part:
+        part = int(m_part.group(1))
+        base = raw[:m_part.start()]
+    info = parse_media_filename(base)
+    natural = [int(x) if x.isdigit() else x.lower()
+               for x in re.split(r"(\d+)", raw)]
+    if info.get("is_series"):
+        return (normalize_for_comparison(info.get("series_name") or ""),
+                info.get("season") or 0, info.get("episode") or 0,
+                part, natural)
+    return (normalize_for_comparison(info.get("clean_title") or raw),
+            0, 0, part, natural)
+
+
 def _episode_ref_in_name(video_name: str, season: int,
                          episodes: List[int]) -> Optional[Dict[str, Any]]:
     """Busca la referencia de episodio en el nombre remoto con límites
@@ -1224,7 +1250,11 @@ def audit_local_folder(
 
     # Ordenar por ruta relativa de forma natural
     def _nat_key(item):
-        return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", item["rel_path"])]
+        rel = item["rel_path"].replace("\\", "/")
+        folder = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        return ([int(text) if text.isdigit() else text.lower()
+                 for text in re.split(r"(\d+)", folder)],
+                episode_sort_key(os.path.basename(rel)))
 
     found_videos.sort(key=_nat_key)
 

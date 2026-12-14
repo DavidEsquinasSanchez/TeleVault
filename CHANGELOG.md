@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.16.6] - 2026-12-14
+
+### Corregido
+- **Orden de episodios en listas:** el comparador de títulos quitaba
+  el primer dígito a episodios de tres cifras (1x101 se ordenaba como
+  1x01), dejando la lista 1x100, 1x01, 1x101, 1x02... Ahora sidebar
+  de temas, vídeos directos, selector de copias, subidas, descargas
+  de tema y auditoría ordenan por serie, temporada y episodio
+  numéricos (S01E02 antes que 1x10, «Keroro 103» absoluto como
+  T1E103, Cap.401 como 4x01), con las partes multipart tras su
+  episodio y desempate natural por nombre.
+
 ## [3.16.5] - 2026-12-13
 
 ### Corregido

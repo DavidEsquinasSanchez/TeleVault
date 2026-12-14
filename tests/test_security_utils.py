@@ -113,7 +113,7 @@ class TestNoKnownXssSinks(unittest.TestCase):
     def setUpClass(cls):
         cls.app = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
         cls.telegram = (ROOT / "js" / "telegram.js").read_text(encoding="utf-8")
-        cls.main = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
+        cls.main = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "backend").glob("*.py")))
 
     def test_no_external_data_in_innerhtml(self):
         forbidden = [

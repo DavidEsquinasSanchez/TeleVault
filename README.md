@@ -312,7 +312,13 @@ roadmap; la dependencia ya está fijada para cuando llegue.
 ```text
 TeleVault/
 ├── backend/
-│   ├── main.py               # API FastAPI, SSE y cliente Telegram (app local)
+│   ├── main.py               # Composición y arranque (app, middleware, rutas)
+│   ├── core.py               # Configuración, logging y estado compartido
+│   ├── store.py              # Caché, config.json y canales
+│   ├── cloud_bot.py          # Copia en la nube y eventos del bot
+│   ├── sync.py               # Escaneo/sincronización y grupos del sidebar
+│   ├── transfers.py          # Validación y motor de subida
+│   └── routes_*.py           # Rutas API por dominio (core/nube/auditoría/descargas/copias)
 │   ├── audit.py              # Auditoría carpeta local ↔ Telegram
 │   ├── multipart.py          # Manifiesto SHA-256 de archivos fragmentados
 │   ├── parallel_upload.py    # Subida paralela MTProto reanudable

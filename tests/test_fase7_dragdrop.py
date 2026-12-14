@@ -9,7 +9,7 @@ class Fase7DragDropTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
-        cls.main = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
+        cls.main = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "backend").glob("*.py")))
         cls.html = (ROOT / "index.html").read_text(encoding="utf-8")
 
     def test_drop_overlay_and_handler(self):

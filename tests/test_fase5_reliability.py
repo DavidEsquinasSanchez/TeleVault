@@ -120,21 +120,22 @@ class MainHelpersTests(unittest.TestCase):
                 calls.append(ids)
                 await asyncio.sleep(60)
 
-        original_client = main.client
-        original_timeout = main.TELEGRAM_REQUEST_TIMEOUT
-        original_attempts = main.TELEGRAM_REQUEST_ATTEMPTS
-        main.client = FakeClient()
-        main.TELEGRAM_REQUEST_TIMEOUT = 0.05
-        main.TELEGRAM_REQUEST_ATTEMPTS = 2
-        main._scan_consecutive_timeouts = 0
+        import sync as telegram_service
+        original_client = main.state.client
+        original_timeout = telegram_service.TELEGRAM_REQUEST_TIMEOUT
+        original_attempts = telegram_service.TELEGRAM_REQUEST_ATTEMPTS
+        main.state.client = FakeClient()
+        telegram_service.TELEGRAM_REQUEST_TIMEOUT = 0.05
+        telegram_service.TELEGRAM_REQUEST_ATTEMPTS = 2
+        telegram_service._scan_consecutive_timeouts = 0
         try:
             with self.assertRaises(asyncio.TimeoutError):
                 asyncio.run(main.get_messages_by_ids(object(), [1, 2]))
         finally:
-            main.client = original_client
-            main.TELEGRAM_REQUEST_TIMEOUT = original_timeout
-            main.TELEGRAM_REQUEST_ATTEMPTS = original_attempts
-            main._scan_consecutive_timeouts = 0
+            main.state.client = original_client
+            telegram_service.TELEGRAM_REQUEST_TIMEOUT = original_timeout
+            telegram_service.TELEGRAM_REQUEST_ATTEMPTS = original_attempts
+            telegram_service._scan_consecutive_timeouts = 0
         self.assertEqual(len(calls), 2)
 
     def test_spawn_task_registered(self):

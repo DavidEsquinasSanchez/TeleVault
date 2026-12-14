@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class Fase6RendimientoTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = (ROOT / "js" / "app.js").read_text(encoding="utf-8")
+        cls.app = "\n".join((ROOT / "js" / n).read_text(encoding="utf-8") for n in ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js"))
 
     def test_log_limit_and_autoscroll_pause(self):
         self.assertIn("LOG_MAX_LINES = 500", self.app)
@@ -15,7 +15,7 @@ class Fase6RendimientoTests(unittest.TestCase):
 
     def test_debounce_helper_and_audit_search(self):
         self.assertIn("TeleVaultPerf", self.app)
-        self.assertIn("debounce(() => {\n            auditSearchQuery", self.app)
+        self.assertIn("debounce(() => {\n        auditSearchQuery", self.app)
 
     def test_lazy_sidebar_videos(self):
         self.assertIn("buildVideoList", self.app)

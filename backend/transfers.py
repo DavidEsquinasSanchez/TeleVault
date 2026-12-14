@@ -90,13 +90,13 @@ def _is_missing_parts(exc: BaseException) -> bool:
     return "FILEPART" in name or "FILEIDINVALID" in name or "FILE_PART" in msg
 
 
-async def upload_with_retries(key, path, name, on_progress, state):
+async def upload_with_retries(key, path, name, on_progress, upload_state):
     last = None
     for attempt in range(1, UPLOAD_ATTEMPTS + 1):
         try:
             return await upload_file_parallel(
                 state.client, path, file_name=name, connections=UPLOAD_CONNECTIONS,
-                pipeline=UPLOAD_PIPELINE, progress_callback=on_progress, state=state)
+                pipeline=UPLOAD_PIPELINE, progress_callback=on_progress, state=upload_state)
         except asyncio.CancelledError:
             raise
         except (ValueError, UploadMutatedError):
@@ -144,16 +144,16 @@ async def send_with_retries(key, entity, uploaded, name, topic_id, original_name
     raise last
 
 
-async def upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=None, meta=None):
+async def upload_and_send(key, path, name, entity, topic_id, on_progress, upload_state, original_name=None, meta=None):
     for full_attempt in range(2):
-        uploaded = await upload_with_retries(key, path, name, on_progress, state)
+        uploaded = await upload_with_retries(key, path, name, on_progress, upload_state)
         try:
             return await send_with_retries(key, entity, uploaded, name, topic_id, original_name=original_name, silent=True, meta=meta)
         except errors.RPCError as e:
             if full_attempt == 0 and _is_missing_parts(e):
                 # Telegram descartó partes ya subidas: se repite la subida completa una vez
                 log.warning("Telegram pide repetir la subida de '%s' (%s)", name, public_error(e))
-                state.reset()
+                upload_state.reset()
                 update_progress(key, percent=0, status="Reintentando subida completa")
                 continue
             raise
@@ -161,7 +161,7 @@ async def upload_and_send(key, path, name, entity, topic_id, on_progress, state,
 
 async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, original_name=None, meta=None):
     started = time.monotonic()
-    state = UploadState()
+    upload_state = UploadState()
     tracker = SpeedTracker()
     trackers[key] = tracker
     last_logged = [-10]
@@ -178,7 +178,7 @@ async def run_upload(key, path, size, name, chat_id, topic_id, file_id=None, ori
     try:
         log.info("[INICIO] '%s' (%.1f MB) -> chat %s, tema %s", name, size / 1e6, chat_id, topic_id)
         entity = await state.client.get_entity(chat_id)
-        sent = await upload_and_send(key, path, name, entity, topic_id, on_progress, state, original_name=original_name, meta=meta)
+        sent = await upload_and_send(key, path, name, entity, topic_id, on_progress, upload_state, original_name=original_name, meta=meta)
         try:
             cache_add_video(chat_id, sent.id, topic_id, name, size, meta=meta)
             cfg = load_app_config()

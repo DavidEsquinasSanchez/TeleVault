@@ -79,13 +79,13 @@ except ImportError:
     )
 
 try:
-    from backend.audit import audit_local_folder, AuditCancelledError
+    from backend.audit import audit_local_folder, AuditCancelledError, episode_sort_key
     from backend.persistence import (
         load_json, save_json, update_json, validate_cache_schema,
         validate_channels_schema, validate_config_schema, validate_sidebar_schema,
     )
 except ImportError:
-    from audit import audit_local_folder, AuditCancelledError
+    from audit import audit_local_folder, AuditCancelledError, episode_sort_key
     from persistence import (
         load_json, save_json, update_json, validate_cache_schema,
         validate_channels_schema, validate_config_schema, validate_sidebar_schema,
@@ -1767,7 +1767,7 @@ def assemble_group(identifier, title, forum, topics, videos) -> dict:
             {
                 "id": str(tid),
                 "nombre": tname,
-                "videos": sorted(by_topic.get(tid, []), key=natural_sort_key),
+                "videos": sorted(by_topic.get(tid, []), key=episode_sort_key),
                 "video_sizes": topic_sizes.get(tid, {})
             }
             for tid, tname in sorted_topics_tuples
@@ -1779,10 +1779,10 @@ def assemble_group(identifier, title, forum, topics, videos) -> dict:
             max_idx = len(custom_direct_videos)
             direct_videos = sorted(
                 raw_direct,
-                key=lambda x: (order_map.get(x, max_idx), natural_sort_key(x))
+                key=lambda x: (order_map.get(x, max_idx), episode_sort_key(x))
             )
         else:
-            direct_videos = sorted(raw_direct, key=natural_sort_key)
+            direct_videos = sorted(raw_direct, key=episode_sort_key)
             if video_sort_dir == "desc":
                 direct_videos.reverse()
         direct_sizes = {item[1]: (item[2] if len(item) > 2 else 0) for item in videos.values()}
@@ -4340,8 +4340,8 @@ async def start_download(
         if not logical_dict:
             raise HTTPException(404, "No hay vídeos para descargar en este tema")
 
-        for base in sorted(logical_dict.keys(), key=natural_sort_key):
-            parts = sorted(logical_dict[base], key=lambda x: natural_sort_key(x[1]))
+        for base in sorted(logical_dict.keys(), key=episode_sort_key):
+            parts = sorted(logical_dict[base], key=lambda x: episode_sort_key(x[1]))
             items_to_download.append({
                 "id": None,
                 "final_name": base,
@@ -4559,9 +4559,9 @@ async def get_copy_source_videos(chatId: str, topicId: Optional[str] = None):
         entry["size"] += vsize
 
     items = []
-    for base in sorted(logical.keys(), key=natural_sort_key):
+    for base in sorted(logical.keys(), key=episode_sort_key):
         entry = logical[base]
-        parts = sorted(entry["parts"], key=lambda x: natural_sort_key(x[1]))
+        parts = sorted(entry["parts"], key=lambda x: episode_sort_key(x[1]))
         metas = [p[3] if len(p) > 3 else None for p in parts]
         items.append({
             "name": entry["name"],

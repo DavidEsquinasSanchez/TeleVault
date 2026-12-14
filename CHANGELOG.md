@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.18.1] - 2026-12-14
+
+### Corregido
+- **Subidas rotas tras el refactor modular:** en `transfers.py` el
+  `UploadState` local se llamaba `state` y sombreaba el módulo
+  compartido `core as state`, así que `state.client.get_entity`
+  lanzaba `AttributeError` en cada subida (también desde Auditoría
+  de carpeta). El parámetro/local pasa a `upload_state`; barrido de
+  todo el backend sin otros casos. Test de regresión con cliente
+  falso cubriendo `run_upload` y `upload_with_retries`.
+
 ## [3.18.0] - 2026-12-14
 
 ### Cambiado

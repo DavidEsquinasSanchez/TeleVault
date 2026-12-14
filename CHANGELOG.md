@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.17.0] - 2026-12-14
+
+### Cambiado
+- **Backend modular (Fase 13):** `backend/main.py` (4.957 líneas) se
+  parte en módulos por dominio sin cambio de comportamiento: `core`
+  (configuración, logging y estado compartido), `store` (caché,
+  config y canales), `cloud_bot` (nube y bot), `sync` (escaneo y
+  grupos), `transfers` (validación y subidas) y rutas por dominio
+  (`routes_core`, `routes_cloud_upload`, `routes_audit`,
+  `routes_download`, `routes_copy`) registradas en el orden
+  original. `main.py` queda como composición y arranque (187
+  líneas) y `telegram_service` como fachada de compatibilidad.
+
 ## [3.16.6] - 2026-12-14
 
 ### Corregido

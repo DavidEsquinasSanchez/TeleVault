@@ -10,7 +10,7 @@ class Fase8EstadosTests(unittest.TestCase):
     def test_status_code_mapping(self):
         # Importar main es pesado; se verifica el mapeo por fuente y por
         # ejecución aislada de la función extraída.
-        src = (ROOT / "backend" / "main.py").read_text(encoding="utf-8")
+        src = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "backend").glob("*.py")))
         for code in ("pending", "uploading", "downloading", "copying",
                      "completed", "error", "paused", "cancelled"):
             self.assertIn(f'"{code}"', src)

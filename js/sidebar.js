@@ -20,6 +20,8 @@ function parseTransformedTitle(title) {
     if (numericPartMatch) {
         partNum = parseInt(numericPartMatch[1], 10);
         clean = clean.substring(0, numericPartMatch.index);
+        // Volumen 7z: "Peli.7z.001" -> "Peli"
+        clean = clean.replace(/\.7z$/i, '');
     }
 
     // 2. Quitar extensión de vídeo (ej: .mp4, .mkv) si queda al final

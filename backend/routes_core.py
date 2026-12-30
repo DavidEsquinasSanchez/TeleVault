@@ -290,36 +290,13 @@ def register(app, _helpers=None):
             name_no_ext = os.path.splitext(filename)[0]
 
             if size > SPLIT_THRESHOLD_BYTES:
-                num_parts = math.ceil(size / SPLIT_THRESHOLD_BYTES)
-                log.info("Archivo grande detectado '%s' (%.1f MB). Se fraccionará en %d partes binarias fijas (1950 MB).",
-                         filename, size / (1024 * 1024), num_parts)
-
-                group_key = uuid.uuid4().hex
-                for part_idx in range(1, num_parts + 1):
-                    part_id = uuid.uuid4().hex
-                    start_byte = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
-                    part_size = SPLIT_THRESHOLD_BYTES if part_idx < num_parts else (size - start_byte)
-                    selected_files[part_id] = {
-                        "group_key": group_key,
-                        "path": p,
-                        "name": filename,
-                        "size": part_size,
-                        "is_part": True,
-                        "part_index": part_idx,
-                        "total_parts": num_parts,
-                        "start_byte": start_byte,
-                        "length_bytes": part_size,
-                    }
-                    files.append({
-                        "id": part_id,
-                        "name": filename,
-                        "size": part_size,
-                        "totalFileSize": size,
-                        "isPart": True,
-                        "partIndex": part_idx,
-                        "totalParts": num_parts,
-                        "originalBase": name_no_ext,
-                    })
+                parts = archive_split.build_parts(p, filename, size, name_no_ext)
+                log.info("Archivo grande detectado '%s' (%.1f MB). Se empaquetará en un .7z sin comprimir "
+                         "y se subirá en %d volúmenes de 1900 MB.",
+                         filename, size / (1024 * 1024), len(parts))
+                for part in parts:
+                    selected_files[part["part_id"]] = part["info"]
+                    files.append(part["ui"])
             else:
                 file_id = uuid.uuid4().hex
                 selected_files[file_id] = {
@@ -352,22 +329,9 @@ def register(app, _helpers=None):
         filename = os.path.basename(p)
         name_no_ext = os.path.splitext(filename)[0]
         if size > SPLIT_THRESHOLD_BYTES:
-            num_parts = math.ceil(size / SPLIT_THRESHOLD_BYTES)
-            group_key = uuid.uuid4().hex
-            for part_idx in range(1, num_parts + 1):
-                part_id = uuid.uuid4().hex
-                start_byte = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
-                part_size = SPLIT_THRESHOLD_BYTES if part_idx < num_parts else (size - start_byte)
-                selected_files[part_id] = {
-                    "group_key": group_key, "path": p, "name": filename,
-                    "size": part_size, "is_part": True, "part_index": part_idx,
-                    "total_parts": num_parts, "start_byte": start_byte,
-                    "length_bytes": part_size,
-                }
-                files.append({"id": part_id, "name": filename, "size": part_size,
-                              "totalFileSize": size, "isPart": True,
-                              "partIndex": part_idx, "totalParts": num_parts,
-                              "originalBase": name_no_ext})
+            for part in archive_split.build_parts(p, filename, size, name_no_ext):
+                selected_files[part["part_id"]] = part["info"]
+                files.append(part["ui"])
         else:
             file_id = uuid.uuid4().hex
             selected_files[file_id] = {"path": p, "name": filename, "size": size,

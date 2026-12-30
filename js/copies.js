@@ -33,7 +33,7 @@ function getDestinationExistingVideosSet(destChatId, destTopicId) {
 
 function suggestCopyTargetName(sourceName, destChatId, destTopicId) {
     const cleanSource = (sourceName || '').trim();
-    const extMatch = cleanSource.match(/(\.(?:mp4|mkv|avi|mov|webm|m4v|wmv|flv|ts|mpg|mpeg))(?:\.\d{3,4})?$/i);
+    const extMatch = cleanSource.match(/(\.(?:mp4|mkv|avi|mov|webm|m4v|wmv|flv|ts|mpg|mpeg))(?:\.7z)?(?:\.\d{3,4})?$/i);
     const ext = extMatch ? extMatch[1].toLowerCase() : '.mkv';
 
     const grupo = telegramData.find(g => String(g.id) === String(destChatId));

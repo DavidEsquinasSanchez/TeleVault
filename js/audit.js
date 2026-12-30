@@ -578,7 +578,7 @@ function renderAuditTable() {
             const splitTag = document.createElement('span');
             splitTag.className = 'audit-split-tag';
             splitTag.textContent = `✂️ ${parts} partes`;
-            splitTag.title = `El archivo supera 1.95 GB. Se dividirá automáticamente en ${parts} partes para Telegram.`;
+            splitTag.title = `El archivo supera 1.95 GB. Se empaquetará en un .7z sin comprimir y se dividirá en ${parts} volúmenes para Telegram.`;
             metaDiv.appendChild(splitTag);
         }
         tdFile.append(nameDiv, metaDiv);
@@ -851,6 +851,7 @@ async function handleConfirmAuditQueue() {
                     isPart: item.isPart || false,
                     partIndex: item.partIndex,
                     totalParts: item.totalParts,
+                    innerName: item.innerName || null,
                     rawItem: item,
                     isCustom: false,
                     percent: 0,

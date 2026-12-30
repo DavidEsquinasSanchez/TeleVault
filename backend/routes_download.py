@@ -172,7 +172,7 @@ def register(app, _helpers=None):
                     curr_queue_item["percent"] = 0
                     curr_queue_item["dest"] = str(dest_dir)
 
-                part_suffix = f" ({num_parts} partes binarias)" if num_parts > 1 else ""
+                part_suffix = f" ({num_parts} volúmenes)" if num_parts > 1 else ""
                 add_download_log(f"[{item_idx}/{total_items}] Preparando descarga: '{target_name}'{part_suffix} -> '{dest_dir}'", "info")
 
                 downloaded_temp_files = []
@@ -283,12 +283,12 @@ def register(app, _helpers=None):
                             add_download_log(
                                 f"Parte {p_idx}/{num_parts} verificada (SHA-256)", "success")
 
-                    # Unión de partes si fue fraccionado
+                    # Unión de volúmenes si fue fraccionado
                     if num_parts > 1:
-                        download_state["status"] = f"Uniendo {num_parts} partes binarias..."
+                        download_state["status"] = f"Uniendo {num_parts} volúmenes..."
                         if curr_queue_item:
-                            curr_queue_item["status"] = f"Uniendo {num_parts} partes..."
-                        add_download_log(f"Uniendo {num_parts} partes binarias en un único archivo...", "info")
+                            curr_queue_item["status"] = f"Uniendo {num_parts} volúmenes..."
+                        add_download_log(f"Uniendo {num_parts} volúmenes en un único contenedor...", "info")
                         part_files = list(downloaded_temp_files)
                         merged_tmp = dest_dir / f".tmp_merged_{uuid.uuid4().hex[:8]}.tmp"
                         # Registrar merged_tmp ANTES de abrirlo para garantizar limpieza si se cancela o falla
@@ -316,6 +316,24 @@ def register(app, _helpers=None):
                         assembly_file = merged_tmp
                     else:
                         assembly_file = downloaded_temp_files[0]
+
+                    # Contenedor 7z (fraccionado desde la v3.19.0): sacar el vídeo de dentro
+                    if sevenzip.is_sevenzip(assembly_file):
+                        download_state["status"] = "Extrayendo el vídeo del contenedor 7z..."
+                        if curr_queue_item:
+                            curr_queue_item["status"] = "Extrayendo el vídeo del contenedor 7z..."
+                        add_download_log("Contenedor 7z verificado: extrayendo el vídeo...", "info")
+                        extracted_tmp = dest_dir / f".tmp_extract_{uuid.uuid4().hex[:8]}.tmp"
+                        downloaded_temp_files.append(extracted_tmp)
+                        extract_info = await asyncio.to_thread(
+                            sevenzip.extract_single, str(assembly_file), str(extracted_tmp))
+                        add_download_log(
+                            f"Vídeo extraído: '{extract_info['name']}' "
+                            f"({extract_info['size'] / (1024 * 1024):.1f} MB)", "success")
+                        if assembly_file in downloaded_temp_files:
+                            downloaded_temp_files.remove(assembly_file)
+                        _safe_unlink(assembly_file)
+                        assembly_file = extracted_tmp
 
                     # Restaurar formato original si difiere
                     final_name = resolve_final_name(first_msg, target_name, str(assembly_file))

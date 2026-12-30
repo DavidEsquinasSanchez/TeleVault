@@ -41,11 +41,12 @@ function fileExistsInCatalog(filename, categoryId, topicId = null, catalog = nul
         videos = grupo.videos || [];
     }
     const targetIsPart = /\.\d{3,4}$/.test(target);
+    const stripPart = (value) => value.replace(/\.\d{3,4}$/, '').replace(/\.7z$/i, '');
     return videos.some(entry => {
         const name = normalizeCatalogName(catalogVideoName(entry));
         if (!name) return false;
         if (name === target) return true;
-        return !targetIsPart && name.replace(/\.\d{3,4}$/, '') === target;
+        return !targetIsPart && stripPart(name) === stripPart(target);
     });
 }
 
@@ -755,6 +756,7 @@ const TelegramAPI = {
             const formData = new FormData();
             formData.append('fileId', key);
             formData.append('transformedName', fileItem.transformedName);
+            if (fileItem.innerName) formData.append('innerName', fileItem.innerName);
             formData.append('originalName', fileItem.originalName || '');
             formData.append('chatId', categoryId);
             formData.append('topicId', topicId || '');

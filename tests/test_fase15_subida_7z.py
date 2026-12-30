@@ -23,7 +23,12 @@ import sevenzip  # noqa: E402
 import transfers  # noqa: E402
 import routes_cloud_upload as rcu  # noqa: E402
 import main  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
+
+try:  # TestClient necesita httpx, que no está en el lock de producción
+    from fastapi.testclient import TestClient  # noqa: E402
+    import httpx  # noqa: E402,F401
+except Exception:  # pragma: no cover - sin httpx la clase se omite
+    TestClient = None
 
 VOLUMEN_PRUEBA = 200_000
 
@@ -51,6 +56,7 @@ class FakeClient:
         return SimpleNamespace(id=42)
 
 
+@unittest.skipUnless(TestClient is not None, "httpx no instalado: sin TestClient")
 class SubidaVolumenesTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

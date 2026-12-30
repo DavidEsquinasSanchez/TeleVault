@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.19.1] - 2026-12-30
+
+### Cambiado
+- **Clave de firma nueva:** `backend/release_public_key.pem` pasa a la clave
+  Ed25519 nueva. La anterior se perdió sin respaldo, así que esta versión hay
+  que instalarla a mano una última vez; a partir de ella la actualización
+  automática vuelve a funcionar con la clave nueva.
+- Sin cambios de comportamiento respecto a la 3.19.0.
+
 ## [3.19.0] - 2026-12-30
 
 ### Añadido

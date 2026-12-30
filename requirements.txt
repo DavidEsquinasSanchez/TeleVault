@@ -2,7 +2,7 @@
 # Las versiones exactas con hashes estan en requirements.lock (versionado);
 # regenerar el lock al cambiar este archivo (ver docs/DESARROLLO.md).
 telethon==1.46.0
-fastapi>=0.115,<1
+fastapi>=0.162.5,<1
 uvicorn>=0.54,<1
 python-multipart>=0.0.32,<1
 imageio-ffmpeg>=0.5.0,<1

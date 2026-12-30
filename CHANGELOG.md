@@ -1,5 +1,43 @@
 # Changelog
 
+## [3.19.0] - 2026-12-30
+
+### Añadido
+- **Contenedor 7z sin comprimir para archivos grandes:** lo que supera
+  1950 MiB ya no se sube como corte crudo de bytes (`.mp4.001`), que
+  ningún reproductor sabe encadenar, sino dentro de un `.7z` en modo
+  guardar (codificador *Copy*, sin recomprimir) partido en volúmenes
+  `Peli.7z.001`, `.002`… Reproductores que reconocen conjuntos multiparte
+  (TeveFlipe) los tratan como una sola película y reproducen de corrido.
+  El contenedor se compone al vuelo (cabecera + archivo + índice): no se
+  escribe un `.7z` de 5 GB en disco. Nuevo módulo `backend/sevenzip.py`
+  (escritor y lector propios, sin dependencias) y `backend/archive_split.py`
+  (planificación de volúmenes y nombres).
+- **Películas siempre en `.mkv`:** al subir una película se cambia la
+  extensión a `.mkv` (si ya la tiene, se deja igual). Es un renombrado,
+  no una conversión: el contenido se envía sin tocar. Las series
+  conservan su `.mp4`.
+
+### Cambiado
+- **Descarga:** tras unir los volúmenes y verificar el SHA-256 del
+  conjunto, si el resultado es un `.7z` en modo guardar se extrae el
+  vídeo (comprobando su CRC32) y se guarda con su nombre y extensión
+  originales. Los fragmentados antiguos (`.mp4.001`) se siguen uniendo
+  como siempre.
+- **Nombres base:** `Peli.7z.001` agrupa como `Peli` en el catálogo, la
+  descarga, la copia y la auditoría.
+- **Auditoría y cola:** los archivos grandes auditados se encolan con el
+  mismo esquema de volúmenes 7z que los elegidos con el selector.
+- Textos de la interfaz (ES/EN) actualizados: se habla de volúmenes 7z
+  sin comprimir, no de partes binarias.
+
+### Notas
+- Los archivos ya subidos como `.mp4.001` no cambian: siguen
+  descargándose y uniéndose bien, pero para verlos en TeveFlipe hay que
+  volver a subirlos.
+- 10 tests nuevos en `tests/test_fase15_contenedor7z.py` (ida y vuelta
+  del contenedor, volúmenes, manifiesto, extracción y nombres).
+
 ## [3.18.1] - 2026-12-14
 
 ### Corregido

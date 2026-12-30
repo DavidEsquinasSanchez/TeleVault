@@ -122,6 +122,12 @@ function getSeriesBaseCode(filename, categoryId, topicId) {
     return seriesName ? `${seriesName} ${epCode}` : epCode;
 }
 
+// Las películas se suben siempre con extensión .mkv (se renombra el archivo,
+// no se convierte). Las series conservan su .mp4 habitual.
+function getMovieName(nameWithoutExt) {
+    return `${nameWithoutExt}.mkv`;
+}
+
 function getTransformedName(item, categoryId, topicId = null) {
     const grupo = telegramData.find(g => g.id === categoryId);
     const hasTopics = grupo && grupo.tieneTemas;
@@ -130,12 +136,12 @@ function getTransformedName(item, categoryId, topicId = null) {
     if (item.isPart) {
         const partStr = item.partIndex.toString().padStart(3, '0');
         if (hasTopics) {
-            // Serie fraccionada (> 2000 MB): "Agatha y Lola 2x20.mp4.001"
+            // Serie fraccionada: "Agatha y Lola 2x20.7z.001" (7z sin comprimir)
             const baseCode = getSeriesBaseCode(item.name || nameWithoutExt, categoryId, topicId);
-            return `${baseCode}.mp4.${partStr}`;
+            return `${baseCode}.7z.${partStr}`;
         } else {
-            // Película fraccionada (> 2000 MB): "NombrePelicula.mp4.001"
-            return `${nameWithoutExt}.mp4.${partStr}`;
+            // Película fraccionada: "NombrePelicula.7z.001" (7z sin comprimir)
+            return `${nameWithoutExt}.7z.${partStr}`;
         }
     } else {
         if (hasTopics) {
@@ -143,10 +149,22 @@ function getTransformedName(item, categoryId, topicId = null) {
             const baseCode = getSeriesBaseCode(nameWithoutExt, categoryId, topicId);
             return `${baseCode}.mp4`;
         } else {
-            // Película normal: "NombrePelicula.mp4"
-            return `${nameWithoutExt}.mp4`;
+            // Película normal: "NombrePelicula.mkv"
+            return getMovieName(nameWithoutExt);
         }
     }
+}
+
+// Nombre del vídeo dentro del contenedor 7z (el que recupera la descarga).
+function getInnerName(item, categoryId, topicId = null) {
+    const grupo = telegramData.find(g => g.id === categoryId);
+    const hasTopics = grupo && grupo.tieneTemas;
+    const nameWithoutExt = item.originalBase || (item.name ? item.name.substring(0, item.name.lastIndexOf('.')) : '') || item.name || '';
+    if (hasTopics) {
+        const baseCode = getSeriesBaseCode(item.name || nameWithoutExt, categoryId, topicId);
+        return `${baseCode}.mp4`;
+    }
+    return getMovieName(nameWithoutExt);
 }
 
 // Clave de duplicado en la selección: destino (canal+tema) + nombre resultante
@@ -197,6 +215,13 @@ function updatePendingTransformedNames() {
             if (newName && newName !== fileObj.transformedName) {
                 fileObj.transformedName = newName;
                 changed = true;
+            }
+            if (fileObj.isPart) {
+                const newInner = getInnerName(item, catId, topId);
+                if (newInner && newInner !== fileObj.innerName) {
+                    fileObj.innerName = newInner;
+                    changed = true;
+                }
             }
         }
     });
@@ -252,6 +277,7 @@ async function addFilesToQueue(items) {
             isPart: item.isPart || false,
             partIndex: item.partIndex,
             totalParts: item.totalParts,
+            innerName: item.isPart ? getInnerName(item, categoryId, topicId) : null,
             rawItem: item,
             isCustom: false,
             percent: 0,
@@ -680,8 +706,8 @@ function renderTable() {
             splitBadge.className = 'file-split-badge';
             const totalFormatted = window.TelegramAPI.formatBytes(fileObj.totalFileSize || fileObj.size);
             splitBadge.title = window.TeleVaultI18n
-                ? window.TeleVaultI18n.t('uploads.split_badge_tooltip', `Archivo original de ${totalFormatted}. Dividido automáticamente en ${fileObj.totalParts} partes binarias para cumplir con el límite de Telegram (2 GB).`, { size: totalFormatted, parts: fileObj.totalParts })
-                : `Archivo original de ${totalFormatted}. Dividido automáticamente en ${fileObj.totalParts} partes binarias para cumplir con el límite de Telegram (2 GB).`;
+                ? window.TeleVaultI18n.t('uploads.split_badge_tooltip', `Archivo original de ${totalFormatted}. Dividido automáticamente en ${fileObj.totalParts} volúmenes 7z sin comprimir para cumplir con el límite de Telegram (2 GB).`, { size: totalFormatted, parts: fileObj.totalParts })
+                : `Archivo original de ${totalFormatted}. Dividido automáticamente en ${fileObj.totalParts} volúmenes 7z sin comprimir para cumplir con el límite de Telegram (2 GB).`;
             const partLabel = window.TeleVaultI18n
                 ? window.TeleVaultI18n.t('uploads.part_badge', `Parte ${fileObj.partIndex}/${fileObj.totalParts}`, { current: fileObj.partIndex, total: fileObj.totalParts })
                 : `Parte ${fileObj.partIndex}/${fileObj.totalParts}`;

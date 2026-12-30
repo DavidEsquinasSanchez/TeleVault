@@ -136,7 +136,8 @@ function markVideoIntegrity(vTitle, grupo, videoName) {
 
 function getCleanVideoBaseName(filename) {
     if (!filename) return '';
-    return filename.replace(/\.\d{3,4}$/, '');
+    // Volúmenes 7z: "Peli.7z.001" -> "Peli"; partes antiguas: "Peli.mp4.001" -> "Peli.mp4"
+    return filename.replace(/\.\d{3,4}$/, '').replace(/\.7z$/i, '');
 }
 
 function normalizeTopicId(topicId) {
@@ -187,7 +188,7 @@ async function promptAndAddVideoToDownloadList(chatId, topicId, videoName, switc
         return;
     }
 
-    // Contar partes binarias y calcular tamaño en bytes
+    // Contar volúmenes y calcular tamaño en bytes
     const grupo = telegramData.find(g => String(g.id) === String(chatId));
     let partsCount = 1;
     let totalBytes = 0;
@@ -247,7 +248,7 @@ async function promptAndAddVideoToDownloadList(chatId, topicId, videoName, switc
             error: null
         };
         downloadsList.push(newItem);
-        const partInfo = partsCount > 1 ? ` (${partsCount} partes binarias)` : '';
+        const partInfo = partsCount > 1 ? ` (${partsCount} volúmenes 7z)` : '';
         addLog(tvT('dyn.added_download','',{name: baseName, part: partInfo, folder}), 'info');
         if (totalBytes === 0 && window.TelegramAPI && window.TelegramAPI.resolveVideoSize) {
             window.TelegramAPI.resolveVideoSize(chatId, baseName, topicId).then(res => {
@@ -428,8 +429,8 @@ function renderDownloadsTable(prog = null) {
                 ? window.TeleVaultI18n.t('downloads.parts_count', `${item.parts} partes`, { count: item.parts })
                 : `${item.parts} partes`;
             partBadge.title = window.TeleVaultI18n
-                ? window.TeleVaultI18n.t('downloads.parts_tooltip', `Archivo fraccionado en ${item.parts} partes binarias en Telegram`, { count: item.parts })
-                : `Archivo fraccionado en ${item.parts} partes binarias en Telegram`;
+                ? window.TeleVaultI18n.t('downloads.parts_tooltip', `Archivo fraccionado en ${item.parts} volúmenes 7z en Telegram`, { count: item.parts })
+                : `Archivo fraccionado en ${item.parts} volúmenes 7z en Telegram`;
             tdName.appendChild(partBadge);
         }
 
@@ -513,7 +514,7 @@ function renderDownloadsTable(prog = null) {
 
             const statusText = document.createElement('span');
             statusText.className = 'download-progress-status-text status-curso';
-            const mergingText = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.merging', 'Uniendo partes binarias...') : status;
+            const mergingText = window.TeleVaultI18n ? window.TeleVaultI18n.t('status.merging', 'Uniendo volúmenes 7z...') : status;
             statusText.textContent = mergingText;
 
             meta.appendChild(statusText);

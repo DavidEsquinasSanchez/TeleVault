@@ -305,8 +305,9 @@ def register(app, _helpers=None):
         originalName: str = Form(None),
         chatId: str = Form(...),
         topicId: str = Form(None),
+        innerName: str = Form(None),
     ):
-        """Sube un archivo elegido con el selector nativo: lee directamente de disco o extrae la parte con FFmpeg."""
+        """Sube un archivo elegido con el selector nativo: lo envía tal cual o extrae su volumen del contenedor 7z."""
         info = selected_files.get(fileId)
         if not info:
             raise HTTPException(404, "Archivo no seleccionado o ya subido: vuelve a seleccionarlo")
@@ -323,13 +324,13 @@ def register(app, _helpers=None):
         reserved_file_ids.add(fileId)
         try:
             return await _upload_selected_reserved(
-                fileId, transformedName, originalName, chatId, topicId, info)
+                fileId, transformedName, originalName, chatId, topicId, info, innerName)
         finally:
             reserved_file_ids.discard(fileId)
 
 
     async def _upload_selected_reserved(fileId, transformedName, originalName,
-                                        chatId, topicId, info):
+                                        chatId, topicId, info, innerName=None):
         key = validate_key(fileId)
         chat, topic = validate_target(chatId, topicId)
         name = sanitize_name(transformedName)
@@ -344,6 +345,79 @@ def register(app, _helpers=None):
         active_uploads[key] = curr_task
 
         try:
+            if is_part and info.get("archive"):
+                temp_part_file = TEMP_DIR / f"{fileId}.tmp"
+                part_idx = info.get("part_index", 1)
+                group_key = info.get("group_key") or fileId
+                cached = state.split_archives.get(group_key)
+                if cached is None:
+                    inner = sanitize_name(innerName or "") if innerName else ""
+                    if not inner:
+                        inner = archive_split.inner_name_for(name)
+                    update_progress(key, status="Calculando huellas del contenedor 7z (SHA-256)...")
+                    log.info("[Split] Empaquetando '%s' en 7z sin comprimir como '%s'...",
+                             info.get("name", ""), inner)
+                    crc = await asyncio.to_thread(sevenzip.crc32_file, info["path"])
+                    layout = sevenzip.plan_layout(
+                        os.path.getsize(info["path"]), inner, crc)
+                    manifest = await asyncio.to_thread(
+                        compute_archive_manifest, info["path"], layout, ARCHIVE_VOLUME_BYTES)
+                    state.split_archives[group_key] = {"layout": layout, "inner": inner}
+                    state.split_manifests[group_key] = manifest
+                    cached = state.split_archives[group_key]
+                    log.info("[Split] Contenedor 7z de '%s': %.2f MB en %d volúmenes de %.0f MB",
+                             inner, layout.total_size / (1024 * 1024), len(manifest),
+                             ARCHIVE_VOLUME_BYTES / (1024 * 1024))
+                layout = cached["layout"]
+                manifest = state.split_manifests.get(group_key) or []
+                if part_idx > len(manifest):
+                    # La planificación usa un nombre de holgura máxima; si el nombre
+                    # real es más corto, el último volumen planificado puede sobrar.
+                    log.info("[Split] Volumen %d innecesario: el contenedor cabe en %d",
+                             part_idx, len(manifest))
+                    update_progress(key, percent=100, status="Volumen innecesario (omitido)")
+                    return {"ok": True, "skipped": True, "part": part_idx,
+                            "message": "Volumen innecesario: el contenedor cabe en menos partes"}
+                part_meta = manifest[part_idx - 1]
+                start_byte = (part_idx - 1) * ARCHIVE_VOLUME_BYTES
+                update_progress(key, percent=0,
+                                status=f"Preparando volumen {part_idx}/{len(manifest)}...")
+                try:
+                    ensure_free_space(TEMP_DIR, part_meta.size)
+                    await await_thread_cancellable(
+                        sevenzip.copy_range,
+                        info["path"], layout, start_byte, part_meta.size,
+                        str(temp_part_file),
+                        cancel_check=lambda: key in cancelled_uploads
+                    )
+                except (asyncio.CancelledError, InterruptedError):
+                    log.info("[CANCELADO durante preparación] '%s'", name)
+                    update_progress(key, percent=0, status="Cancelado")
+                    raise HTTPException(409, "Cancelado")
+                except Exception as e:
+                    log.error("Error al preparar el volumen 7z: %s", public_error(e), exc_info=True)
+                    if temp_part_file and temp_part_file.is_file():
+                        try: temp_part_file.unlink()
+                        except Exception: pass
+                    raise HTTPException(500, f"Error al preparar el volumen 7z: {public_error(e)}")
+
+                if key in cancelled_uploads:
+                    log.info("[CANCELADO tras preparación] '%s'", name)
+                    update_progress(key, percent=0, status="Cancelado")
+                    raise HTTPException(409, "Cancelado")
+
+                upload_path = str(temp_part_file)
+                try:
+                    await asyncio.to_thread(verify_part_file, upload_path, part_meta)
+                except MultipartError as e:
+                    raise HTTPException(500, f"Verificación de integridad fallida: {e}")
+                log.info("[Split] Volumen %d/%d verificado (SHA-256) del contenedor %s",
+                         part_idx, len(manifest), part_meta.file_uuid[:8])
+
+                size = os.path.getsize(upload_path)
+                return await start_and_wait(key, upload_path, size, name, chat, topic,
+                                            file_id=fileId, original_name=orig_name,
+                                            meta=part_meta)
             if is_part:
                 temp_part_file = TEMP_DIR / f"{fileId}.tmp"
                 part_idx = info.get("part_index", 1)

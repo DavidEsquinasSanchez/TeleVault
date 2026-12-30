@@ -226,46 +226,21 @@ def register(app, _helpers=None):
             transformed_name = it.get("transformedName")
 
             if size > SPLIT_THRESHOLD_BYTES:
-                num_parts = math.ceil(size / SPLIT_THRESHOLD_BYTES)
-                group_key = uuid.uuid4().hex
-                for part_idx in range(1, num_parts + 1):
-                    part_id = uuid.uuid4().hex
-                    part_start = (part_idx - 1) * SPLIT_THRESHOLD_BYTES
-                    part_len = min(SPLIT_THRESHOLD_BYTES, size - part_start)
-
-                    selected_files[part_id] = {
-                        "group_key": group_key,
-                        "path": p,
-                        "name": filename,
-                        "size": part_len,
-                        "is_part": True,
-                        "part_index": part_idx,
-                        "total_parts": num_parts,
-                        "start_byte": part_start,
-                        "length_bytes": part_len,
-                    }
-
-                    if transformed_name:
-                        part_str = f"{part_idx:03d}"
-                        t_name = f"{transformed_name}.{part_str}"
-                    else:
-                        t_name = None
-
+                volume_base = os.path.splitext(transformed_name)[0] if transformed_name else None
+                inner_name = transformed_name or f"{name_no_ext}.mkv"
+                for part in archive_split.build_parts(p, filename, size, name_no_ext):
+                    part_idx = part["info"]["part_index"]
+                    selected_files[part["part_id"]] = part["info"]
+                    t_name = f"{volume_base}.7z.{part_idx:03d}" if volume_base else None
                     queue_items.append({
-                        "id": part_id,
-                        "name": filename,
-                        "size": part_len,
-                        "totalFileSize": size,
-                        "isPart": True,
-                        "partIndex": part_idx,
-                        "totalParts": num_parts,
-                        "originalBase": name_no_ext,
+                        **part["ui"],
                         "fullPath": p,
                         "categoryId": str(category_id) if category_id is not None else None,
                         "categoryName": category_name,
                         "topicId": topic_id,
                         "topicName": topic_name,
-                        "transformedName": t_name
+                        "transformedName": t_name,
+                        "innerName": inner_name
                     })
             else:
                 file_id = uuid.uuid4().hex

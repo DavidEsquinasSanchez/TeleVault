@@ -22,6 +22,11 @@ import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+try:
+    import sevenzip
+except ImportError:  # pragma: no cover - ejecución como paquete
+    from backend import sevenzip
+
 CAPTION_LIMIT = 1024
 _META_RE = re.compile(
     r"\[tvmp1:([0-9a-f]{32}):(\d+)/(\d+):(\d+):([0-9a-f]{64}):(\d+):([0-9a-f]{64})\]"
@@ -183,6 +188,46 @@ def compute_split_manifest(path, part_size: int, file_uuid: str = None) -> list:
         PartMeta(file_uuid=file_uuid, index=i + 1, total=total,
                  size=part_sizes[i], sha256=part_hashes[i],
                  total_size=total_size, total_sha256=total_sha)
+        for i in range(total)
+    ]
+
+
+def compute_archive_manifest(path, layout, volume_bytes, file_uuid: str = None) -> list:
+    """
+    Manifiesto de los volúmenes de un contenedor 7z, en una sola pasada en
+    streaming: SHA-256 de cada volumen y del contenedor completo.
+    """
+    if volume_bytes <= 0:
+        raise MultipartError("Tamaño de volumen no válido")
+    total_size = layout.total_size
+    total = max(1, -(-total_size // volume_bytes))
+    file_uuid = (file_uuid or uuid.uuid4().hex).lower()
+    total_hash = hashlib.sha256()
+    part_hashes = [hashlib.sha256() for _ in range(total)]
+    part_sizes = [0] * total
+    index = 0
+    consumed = 0
+    for block in sevenzip.iter_archive(path, layout):
+        total_hash.update(block)
+        consumed += len(block)
+        pos = 0
+        while pos < len(block):
+            room = volume_bytes - part_sizes[index]
+            take = min(room, len(block) - pos)
+            part_hashes[index].update(block[pos:pos + take])
+            part_sizes[index] += take
+            pos += take
+            if part_sizes[index] >= volume_bytes and index < total - 1:
+                index += 1
+    if consumed != total_size:
+        raise MultipartError("El archivo cambió mientras se calculaba el manifiesto")
+    if sum(part_sizes) != total_size:
+        raise MultipartError("El reparto en volúmenes no cubre el archivo completo")
+    total_sha = total_hash.hexdigest()
+    return [
+        PartMeta(file_uuid=file_uuid, index=i + 1, total=total, size=part_sizes[i],
+                 sha256=part_hashes[i].hexdigest(), total_size=total_size,
+                 total_sha256=total_sha)
         for i in range(total)
     ]
 

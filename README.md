@@ -55,11 +55,15 @@ actualizaciones en GitHub).
   verificado dentro de la carpeta elegida.
 * 📋 **Copia entre canales** y **auditoría** de una carpeta local contra el
   contenido de Telegram para preparar la cola de lo que falta.
-* 🧩 **Archivos grandes:** por encima de 1950 MiB se fragmentan en partes
-  binarias (sin recodificar) con manifiesto SHA-256 por parte y del archivo
-  completo; al descargar se verifica cada parte y el hash total antes de
-  unir. Los fragmentados antiguos sin manifiesto se marcan «sin verificar»,
-  nunca como verificados. Las subidas reanudables están vinculadas a la
+* 🧩 **Archivos grandes:** por encima de 1950 MiB se empaquetan en un `.7z`
+  sin comprimir (modo guardar, sin recomprimir) y se suben como volúmenes
+  `Peli.7z.001`, `.002`…, con manifiesto SHA-256 por volumen y del conjunto.
+  Así los reproductores que admiten conjuntos multiparte (por ejemplo
+  TeveFlipe) los tratan como una sola película y los reproducen de corrido.
+  Al descargar se verifica cada volumen y el hash total, se unen y se extrae
+  el vídeo original. Las películas se suben siempre con extensión `.mkv`
+  (renombrado, no conversión). Los fragmentados antiguos (`.mp4.001`) se
+  siguen uniendo como siempre. Las subidas reanudables están vinculadas a la
   identidad del archivo: si cambia entre intentos, se aborta.
 * 🤖 **Bot con propietario emparejado:** los comandos sensibles
   (`/backup`, `/restore`, `/status`) solo responden al chat vinculado con
@@ -270,11 +274,12 @@ custodia de la clave y firma en [`docs/FIRMA_RELEASES.md`](docs/FIRMA_RELEASES.m
 
 `imageio-ffmpeg` está en las dependencias (y por tanto en el lock): es un
 paquete que distribuye un binario de FFmpeg listo para usar desde Python.
-**En la 3.9.0 TeleVault todavía no lo invoca**: no transcodifica vídeos ni
-genera miniaturas, y no necesitas instalar FFmpeg en tu sistema. La
-fragmentación de archivos grandes es binaria (corta por bytes, sin
-recodificar), así que el formato original se preserva tal cual y las
-partes sueltas no son reproducibles por separado: se unen al descargar.
+**En la 3.19.0 TeleVault todavía no lo invoca**: no transcodifica vídeos ni
+genera miniaturas, y no necesitas instalar FFmpeg en tu sistema. El
+fraccionado de archivos grandes no recodifica nada: envuelve el archivo en
+un `.7z` sin comprimir y lo parte en volúmenes de 1900 MiB, así que el
+contenido se preserva byte a byte y la descarga devuelve el archivo
+original.
 La integración con FFmpeg (transcodificación y miniaturas) sigue en el
 roadmap; la dependencia ya está fijada para cuando llegue.
 

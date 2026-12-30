@@ -34,9 +34,12 @@ from telethon.tl.functions.messages import CheckChatInviteRequest
 from parallel_upload import UploadMutatedError, UploadState, upload_file_parallel
 
 try:
+    import archive_split
+    import sevenzip
     from multipart import (
-        MultipartError, PartMeta, build_caption, compute_split_manifest,
-        join_parts, parse_caption_meta, validate_part_set, verify_part_file,
+        MultipartError, PartMeta, build_caption, compute_archive_manifest,
+        compute_split_manifest, join_parts, parse_caption_meta, validate_part_set,
+        verify_part_file,
     )
     from secrets_store import (
         SecretsError, collect_secrets, config_has_plaintext_secrets,
@@ -45,9 +48,11 @@ try:
         write_private_text,
     )
 except ImportError:
+    from backend import archive_split, sevenzip
     from backend.multipart import (
-        MultipartError, PartMeta, build_caption, compute_split_manifest,
-        join_parts, parse_caption_meta, validate_part_set, verify_part_file,
+        MultipartError, PartMeta, build_caption, compute_archive_manifest,
+        compute_split_manifest, join_parts, parse_caption_meta, validate_part_set,
+        verify_part_file,
     )
     from backend.secrets_store import (
         SecretsError, collect_secrets, config_has_plaintext_secrets,
@@ -166,6 +171,7 @@ CONFIG_FILE = DATA_DIR / "config.json"
 SESSION_PATH = str(DATA_DIR / SESSION_NAME)
 TEMP_DIR = DATA_DIR / "temp_uploads"
 SPLIT_THRESHOLD_BYTES = 1950 * 1024 * 1024  # 1950 MB (margen de seguridad para Telegram Free / Bot)
+ARCHIVE_VOLUME_BYTES = archive_split.VOLUME_BYTES  # 1900 MiB por volumen .7z (sin comprimir)
 
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -331,6 +337,7 @@ async def await_thread_cancellable(func, *args, **kwargs):
         raise
 
 split_manifests = {}     # group_key -> list[PartMeta] del archivo fragmentado
+split_archives = {}      # group_key -> {"layout": Layout, "inner": str} del contenedor 7z
 progress = {}            # clave de subida -> {"percent", "status", "ts"}
 active_uploads = {}      # clave de subida -> asyncio.Task
 cancelled_uploads = set() # claves de subida canceladas por el usuario
@@ -479,6 +486,9 @@ def get_multipart_base(name: str) -> Optional[str]:
     Si el nombre corresponde a un corte binario (ej. 'Serie 1x01.mp4.001' o 'Peli.mp4.002'),
     devuelve el nombre unificado base sin el sufijo de parte (ej. 'Serie 1x01.mp4').
     """
+    sevenzip_base = archive_split.volume_base(name)
+    if sevenzip_base:
+        return sevenzip_base
     m = re.match(r"^(.*?\.(?:mp4|mkv|avi|mov|webm|m4v|wmv|flv|ts))\.\d{3,4}$", name, re.IGNORECASE)
     if m:
         return m.group(1)

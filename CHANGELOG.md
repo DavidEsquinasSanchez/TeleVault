@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.19.2] - 2026-12-30
+
+### Añadido
+- **Nombre limpio de las películas al subirlas:** el nombre del release se
+  reduce a `Título (Año).mkv` antes de enviarlo. Se quitan dominios y grupos
+  (`(filibusteros.com)`, `x264-AC3`), corchetes, y los tags de calidad,
+  fuente, códec, audio e idioma; los paréntesis que solo llevan ficha técnica
+  desaparecen y los que son parte del título se quedan. Si el nombre no trae
+  año, no se inventa: sale sin paréntesis.
+- **Marca de versión conservada:** `(V.E.)`, `(V.O.)`, `(V.O.S.)` y
+  `(V.O.S.E.)` sobreviven a la limpieza y se colocan al final del nombre
+  (`Dune (2021) (V.E.).mkv`), en mayúsculas canónicas.
+- **El año se detecta con cuidado:** `1917 (2019)` y `2012 (2009)` conservan
+  su año real y su número como título, y `Blade Runner 2049 (2017)` no toma
+  2049 por año.
+- Nuevos módulos `backend/titles.py` y `js/titles.js` con la misma lógica
+  (el test `tests/test_fase16_nombres.py` comprueba con Node que las dos dan
+  exactamente el mismo resultado).
+- El nombre sugerido en la auditoría de películas también sale limpio y en
+  `.mkv`; el resultado incluye `source_name` con el nombre original.
+
+### Cambiado
+- Las películas fraccionadas pasan a llamarse `Título (Año).7z.001`,
+  `.002`… en lugar de arrastrar el nombre del release.
+
 ## [3.19.1] - 2026-12-30
 
 ### Cambiado

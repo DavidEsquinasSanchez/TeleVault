@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ("app.js", "sidebar.js", "form.js", "downloads.js", "copies.js",
-           "uploads.js", "channels_bot.js", "audit.js", "main.js")
+MODULES = ("titles.js", "app.js", "sidebar.js", "form.js", "downloads.js",
+           "copies.js", "uploads.js", "channels_bot.js", "audit.js", "main.js")
 
 SMOKE = r"""
 const fs = require('fs'), vm = require('vm'), path = require('path');
@@ -51,9 +51,9 @@ const sandbox = { console, document,
 sandbox.window = sandbox; sandbox.globalThis = sandbox; sandbox.self = sandbox;
 sandbox.addEventListener = () => {}; sandbox.removeEventListener = () => {};
 vm.createContext(sandbox);
-const files = ['i18n.js', 'telegram.js', 'app.js', 'sidebar.js', 'form.js',
-  'downloads.js', 'copies.js', 'uploads.js', 'channels_bot.js', 'audit.js',
-  'main.js'];
+const files = ['i18n.js', 'titles.js', 'telegram.js', 'app.js', 'sidebar.js',
+  'form.js', 'downloads.js', 'copies.js', 'uploads.js', 'channels_bot.js',
+  'audit.js', 'main.js'];
 for (const f of files) {
   if (f === 'app.js') {
     sandbox.TelegramAPI = new Proxy({}, { get: () => async () => ({}) });
@@ -73,9 +73,9 @@ class Fase14FrontendModularTests(unittest.TestCase):
     def test_index_carga_modulos_en_orden(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
         scripts = re.findall(r'<script src="js/([^"]+)"></script>', html)
-        self.assertEqual(
-            scripts,
-            ["i18n.js", "telegram.js"] + list(MODULES))
+        esperado = ["i18n.js", "titles.js", "telegram.js"] + [
+            m for m in MODULES if m != "titles.js"]
+        self.assertEqual(scripts, esperado)
         for name in scripts:
             self.assertTrue((ROOT / "js" / name).is_file(), name)
 

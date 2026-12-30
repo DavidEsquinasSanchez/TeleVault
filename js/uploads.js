@@ -123,9 +123,17 @@ function getSeriesBaseCode(filename, categoryId, topicId) {
 }
 
 // Las películas se suben siempre con extensión .mkv (se renombra el archivo,
-// no se convierte). Las series conservan su .mp4 habitual.
+// no se convierte) y con el nombre limpio: "Título (Año)". Las series
+// conservan su .mp4 habitual.
+function cleanMovieBase(nameWithoutExt) {
+    const limpio = (window.TeleVaultTitles && window.TeleVaultTitles.cleanMovieName)
+        ? window.TeleVaultTitles.cleanMovieName(nameWithoutExt)
+        : '';
+    return limpio || nameWithoutExt;
+}
+
 function getMovieName(nameWithoutExt) {
-    return `${nameWithoutExt}.mkv`;
+    return `${cleanMovieBase(nameWithoutExt)}.mkv`;
 }
 
 function getTransformedName(item, categoryId, topicId = null) {
@@ -140,8 +148,8 @@ function getTransformedName(item, categoryId, topicId = null) {
             const baseCode = getSeriesBaseCode(item.name || nameWithoutExt, categoryId, topicId);
             return `${baseCode}.7z.${partStr}`;
         } else {
-            // Película fraccionada: "NombrePelicula.7z.001" (7z sin comprimir)
-            return `${nameWithoutExt}.7z.${partStr}`;
+            // Película fraccionada: "Titulo (Año).7z.001" (7z sin comprimir)
+            return `${cleanMovieBase(nameWithoutExt)}.7z.${partStr}`;
         }
     } else {
         if (hasTopics) {

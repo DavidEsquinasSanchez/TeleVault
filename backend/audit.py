@@ -29,6 +29,11 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Any
 
+try:
+    from titles import movie_display_name
+except ImportError:  # pragma: no cover - importación como paquete
+    from backend.titles import movie_display_name
+
 
 class AuditCancelledError(Exception):
     """Excepción lanzada cuando el usuario cancela una auditoría en curso."""
@@ -521,6 +526,7 @@ def parse_media_filename(filename: str, parent_folder: str = "",
         "episodes": [],
         "year": _extract_release_year(name_no_ext),
         "clean_title": movie_title or name_no_ext,
+        "source_name": filename,
     }
 
 
@@ -1012,8 +1018,9 @@ def find_telegram_match(
             "topic_id": None,
             "topic_name": None,
             "topic_exists": True,
-            "suggested_filename": f"{movie_title}.mp4" if movie_title
-            else f"{media_info.get('clean_title', 'video')}.mp4",
+            "suggested_filename": movie_display_name(
+                media_info.get("source_name") or movie_title
+                or media_info.get("clean_title", "video")),
             "confidence": _confidence_from_score(movie_score) if movie_ch
             else CONFIDENCE_DOUBTFUL,
             "confidence_score": int(movie_score) if movie_ch else 0,
